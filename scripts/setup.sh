@@ -26,14 +26,23 @@ if [[ -z "${PLATFORM_OS}" || -z "${PLATFORM_ARCH}" ]]; then
 fi
 
 # Install OpenTofu
-log "Installing OpenTofu..."
-curl -fsSL https://get.opentofu.org/install-opentofu.sh | sh -s -- --install-method standalone
-log "OpenTofu installed"
+# Skipped when present: the installer asks the GitHub API for the latest
+# release, which fails when the API throttles, and a re-run of `make run`
+# would stop here for nothing.
+if command -v tofu >/dev/null 2>&1; then
+  log "OpenTofu already installed ($(tofu version | head -1))"
+else
+  log "Installing OpenTofu..."
+  curl -fsSL https://get.opentofu.org/install-opentofu.sh | sh -s -- --install-method standalone
+  log "OpenTofu installed"
+fi
 
 # Install kind CLI. The cluster itself is created by the tehcyx/kind Terraform
 # provider, which embeds kind, but the CLI is needed for node-level work:
 # kind get nodes, kind load docker-image, kind export logs.
-if [[ -n "${PLATFORM_OS}" && -n "${PLATFORM_ARCH}" ]]; then
+if command -v kind >/dev/null 2>&1; then
+  log "kind already installed ($(kind version))"
+elif [[ -n "${PLATFORM_OS}" && -n "${PLATFORM_ARCH}" ]]; then
   log "Installing kind..."
   KIND_VERSION=v0.33.0
   curl -fsSLo /tmp/kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-${PLATFORM_OS}-${PLATFORM_ARCH}"
