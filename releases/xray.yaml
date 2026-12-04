@@ -1,21 +1,27 @@
-# x-ray: typed agent memory with recall (MemoryCell CRDs, hybrid search, MCP,
-# voice) and a local embedding sidecar. The "first look" install of its
-# README: sign-in off (--dev), MCP behind a bearer token.
+# x-ray: typed agent memory with recall (MemoryCell CRDs, hybrid search, MCP)
+# and a local embedding sidecar, in the chart's token mode: `xray graph
+# serve-snapshots -store=cells -require-token`. Every route answers only with an
+# agent's bearer token, except /healthz and the /login page. It is the chart's example
+# values-snapshots-cells.yaml, plus a gateway route. No sign-in provider (GitHub,
+# Entra, Google) is needed.
 #
-# Reach the UI and the MCP server with:
-#   kubectl -n xray port-forward svc/xray 8080:80 8083:8083
-# UI http://localhost:8080; MCP http://localhost:8083/mcp with
-#   Authorization: Bearer <token>
-# `make seed` creates the token Secret xray-mcp-token; read it with
-#   kubectl -n xray get secret xray-mcp-token -o jsonpath='{.data.token}' | base64 -d
+# First start: with an empty store the server creates the agent "admin" and
+# prints its token once to its log; only the hash is stored. Read it with
+#   kubectl -n xray logs deploy/xray -c xray | grep -A4 'X-Ray: no working admin'
+# Use it as `Authorization: Bearer <token>` on /mcp/admin to create tenants and
+# the agents (with their own tokens) that alwayson and other clients use; the
+# plain /mcp and /mcp/t/<tenant> take an agent's token the same way. The
+# code-graph viewer is at /ui (not /): sign in at /login with a token, then open
+# /ui. It shows "Failed to load graph: HTTP 404" until a map is registered, and
+# a fresh install has none (the log says "no maps registered"). Maps arrive
+# as mental_map cells in this namespace, read every 30 s; the embedder below
+# must match the label, dimensions and input cap they were built with.
 #
-# dev=true turns sign-in off and accepts any origin: for a trial only, never
-# reachable from a network. For real use see the chart README (GitHub sign-in,
-# --public-url, an HTTPRoute).
-#
-# The chart installs the MemoryCell CRD from its own crds directory, so it is
-# not in releases/crds/. x-ray needs a namespace of its own: the server reads
-# Secrets in its namespace.
+# Reached through the gateway at http://xray.localtest.me (the name resolves to
+# 127.0.0.1; any other name for the gateway's address works with a Host header
+# or an /etc/hosts entry). The gateway listener is plain HTTP on this local
+# cluster, so a token travels in clear text: fine on one machine, not on a
+# network.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -45,4 +51,38 @@ spec:
     remediation:
       retries: -1
   values:
-    dev: true
+    namespace: xray
+    image:
+      pullPolicy: IfNotPresent
+    dev: false
+    mcp:
+      enabled: false
+    metrics:
+      enabled: false
+    workloadIdentity:
+      gcpServiceAccount: ""
+    args:
+      - graph
+      - serve-snapshots
+      - -addr=:80
+      - -store=cells
+      - -require-token
+      - -embedding-endpoint=http://localhost:8090
+      - -embedding-model=nomic
+      - -embedding-dims=256
+      - -embedding-max-input-chars=8192
+      - -route-fanout=3
+      - -log-level=info
+    strategy:
+      type: Recreate
+    service:
+      type: ClusterIP
+      port: 80
+      targetPort: 80
+    httpRoute:
+      enabled: true
+      hostname: xray.localtest.me
+      gatewayName: agentgateway-external
+      gatewayNamespace: agentgateway-system
+      sectionName: http
+      httpRedirect: false

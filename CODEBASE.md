@@ -105,7 +105,7 @@ scripts/
 | kagent | `kagent` | AI agent runtime; gRPC API on `:8083` (not routed through the gateway), UI on `:8080`; `kagent-default` WorkerPool and Harnesses |
 | HTTPRoute `kagent` | `kagent` | Routes `/` → kagent UI |
 | ego | `ego` | Evaluates agents from OTLP traces; UI on `:8001` (port-forward), OTLP on `:4317`/`:4318` with a bearer token |
-| x-ray | `xray` | Agent memory (MemoryCell CRDs); UI on `:80`, MCP on `:8083` with a bearer token (port-forward) |
+| x-ray | `xray` | Agent memory (MemoryCell CRDs) in token mode (`serve-snapshots -store=cells -require-token`); MCP on `:80` (`/mcp`, `/mcp/admin`, `/mcp/t/<tenant>`) and the graph viewer at `/ui` (empty until a `mental_map` cell registers a map), every route needs an agent token except `/healthz` and `/login`; HTTPRoute `xray` on host `xray.localtest.me` |
 | ReferenceGrant `kagent` | `kagent` | Allows the HTTPRoute to reference the gateway in a different namespace |
 | `kind-node-sysctls` DaemonSet | `kube-system` | Sets proxy ARP/NDP on every kind node at every node start (Substrate needs it) |
 
@@ -154,11 +154,11 @@ scripts/
 
 **kagent's `+` build metadata** — Flux appends the artifact digest to the chart version (`1.0.1+<digest>`), and kagent's chart (no `appVersion`) copies it into `app.kubernetes.io/version` and into the controller and UI image tags, which Kubernetes and the image reference reject. `releases/kagent.yaml` therefore sets the image tags explicitly and rewrites the label with a post-renderer. Verified for 1.0.1 with `helm template` on a chart whose version carries a `+`. Re-check on every bump; keep both fixes until the chart sets `appVersion`.
 
-**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords, the ego and x-ray bearer tokens and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
+**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords, the ego bearer token and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
 
 **agentgateway comes from the project's own chart stream** — `cr.agentgateway.dev`, not `ghcr.io/kgateway-dev`. Kubernetes 1.37 rejects every kgateway-dev CRD version checked (2.2.1 to 2.3.0-beta.1): the CEL rules of `AgentgatewayPolicy` exceed the cost budget by 16x. 1.8.1 is accepted (server-side dry-run on a 1.37 API server).
 
-**ego and x-ray charts use a `HelmRepository`** — not an `OCIRepository` with a `chartRef`. Through `chartRef`, helm-controller names the chart version `X.Y.Z+<digest>` and the chart writes it into `helm.sh/chart` unchanged, which Kubernetes rejects. The repository path keeps the plain version. Both are trial installs (sign-in off); see the README before exposing them.
+**ego and x-ray charts use a `HelmRepository`** — not an `OCIRepository` with a `chartRef`. Through `chartRef`, helm-controller names the chart version `X.Y.Z+<digest>` and the chart writes it into `helm.sh/chart` unchanged, which Kubernetes rejects. The repository path keeps the plain version. ego is a trial install (sign-in off). x-ray runs in token mode and creates its own admin token on first start; see the README.
 
 **kind specifics for Agent Substrate** — Kubernetes 1.37 node image (no feature gates needed from 1.37), kind's default kube-proxy mode, parallel image pulls in the kubelet, and proxy ARP/NDP on every node (`releases/kind-nodes.yaml`, a DaemonSet because node sysctls reset when a node restarts). Taken from Agent Substrate's own `hack/create-kind-cluster.sh`.
 

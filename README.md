@@ -12,7 +12,7 @@
 | **kagent 1.0.1** | Kubernetes-native AI agent framework; every agent runs on Agent Substrate |
 | **Agent Substrate 1.0.1** | Sandboxed (gVisor) runtime that snapshots idle agents; PostgreSQL, object store and certificate controller included |
 | **ego 0.8.3** | Evaluates agents from their OpenTelemetry traces (trial install: sign-in off, OTLP bearer token) |
-| **x-ray 2.12.0** | Typed agent memory with recall: MemoryCell CRDs, search, MCP (trial install: sign-in off, MCP bearer token) |
+| **x-ray 2.12.0** | Typed agent memory with recall: MemoryCell CRDs, search, MCP. Token mode: every route needs an agent token; reached through the gateway |
 | **Flux CD 2.x** (Flux Operator 0.64) | GitOps/GitLessOps operator — keeps the cluster in sync with OCI artifacts |
 | **KinD** | Local Kubernetes 1.37 (1 control-plane + 2 workers). Any Kubernetes 1.37+ works |
 | **cloud-provider-kind** | LoadBalancer support so gateway gets a real IP for local development |
@@ -37,29 +37,35 @@ kubectl get svc -n agentgateway-system        # grab the LoadBalancer IP
 
 Point your AI app at the gateway IP on port 80: it routes to the kagent UI.
 
-### Reaching the UIs
+### Reaching the services
 
-Only the kagent UI is behind the gateway. The others are reached with `kubectl port-forward`:
+The kagent UI and x-ray are behind the gateway. The others are reached with `kubectl port-forward`:
 
 | What | Command | Then open |
 |---|---|---|
 | kagent UI | `kubectl -n kagent port-forward svc/kagent-ui 8082:8080` | http://localhost:8082 |
 | kagent API (gRPC) | `kubectl -n kagent port-forward svc/kagent-controller 8083:8083` | `localhost:8083` |
 | ego | `kubectl -n ego port-forward svc/ego 8001:8001` | http://localhost:8001 |
-| x-ray (UI and MCP) | `kubectl -n xray port-forward svc/xray 8080:80 8083:8083` | http://localhost:8080, MCP at `localhost:8083` |
+| x-ray (MCP and viewer) | none, it is behind the gateway | MCP at `http://xray.localtest.me/mcp` with `Authorization: Bearer <token>`; the graph viewer at `/ui` after signing in at `/login` with a token. The name resolves to 127.0.0.1; if the gateway is not on localhost:80, send `Host: xray.localtest.me` to the gateway address. The viewer says "Failed to load graph: HTTP 404" until a map is registered, and a fresh install has none |
 
-ego and x-ray are trial installs: sign-in is off, so everyone who can reach them is an admin. Do not expose them beyond a port-forward.
+ego is a trial install: sign-in is off, so everyone who can reach it is an admin. Do not expose it beyond a port-forward. x-ray answers only with an agent token (see below), but the local gateway is plain HTTP, so the token travels in clear text: keep it on one machine.
 
 ### Tokens and the model key
 
-`make run` creates the tokens; nothing secret is in this repository.
+`make run` creates the secrets; nothing secret is in this repository.
 
 ```bash
 # ego: bearer token for OTLP pushes to ego.ego.svc:4318 (HTTP) or :4317 (gRPC)
 kubectl -n ego get secret ego-otlp-token -o jsonpath='{.data.OTLP_TOKEN}' | base64 -d
-# x-ray: bearer token for MCP (Authorization: Bearer <token>)
-kubectl -n xray get secret xray-mcp-token -o jsonpath='{.data.token}' | base64 -d
 ```
+
+x-ray creates its own `admin` agent on first start and prints the token once to its log. Use it as a bearer token on `/mcp/admin` to create tenants and agents with their own tokens:
+
+```bash
+kubectl -n xray logs deploy/xray -c xray | grep -A4 'X-Ray: no working admin'
+```
+
+Only the token's hash is stored, so a lost token cannot be shown again.
 
 Without `OPENAI_API_KEY` the default agents start with a placeholder key and cannot answer. To set it later:
 
@@ -124,7 +130,7 @@ In a GitHub Codespace use at least the 4-core / 16 GB machine. If image pulls ti
 | `releases/crds/` | CRD HelmReleases: gateway-api, agentgateway, substrate, kagent |
 | `releases/` | App HelmReleases (agentgateway, substrate, kagent, ego, xray) + Gateway + HTTPRoute + the kind node DaemonSet |
 | `scripts/setup.sh` | Full setup script (`make run`) |
-| `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords, ego and x-ray tokens and the model key as Secrets (`make seed`) |
+| `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords, the ego token and the model key as Secrets (`make seed`) |
 | `scripts/fix-egress.sh` | Repairs nested-Docker egress on Codespaces (`make fix-egress`) |
 | `.github/workflows/flux-push.yaml` | CI: publish `releases/` as OCI artifact on `v*` tags |
 
