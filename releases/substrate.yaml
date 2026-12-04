@@ -1,0 +1,540 @@
+# Agent Substrate 1.0.1: the sandboxed runtime every kagent 1.0 agent runs on.
+# Installed the way kagent's own install guide does it, in this order:
+#
+#   CRDs (crds/substrate-crds.yaml)
+#   -> substrate-podcert    signs the pod certificates the components present
+#   -> kagent-postgresql    the one database kagent and Substrate share
+#   -> substrate-atelet     the node agent that starts the workers
+#   -> substrate            control plane and data plane
+#   -> kagent               (kagent.yaml)
+#
+# No key material or password is in this repository. `make seed` (scripts/seed.sh)
+# creates the CA and JWT pools, the database passwords and the model key as
+# Secrets before the releases need them; the pods wait in ContainerCreating
+# until those Secrets exist and Flux retries on its own.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ate-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: podcertificate-controller-system
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: substrate-podcert
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: oci://ghcr.io/kagent-dev/substrate/helm/substrate-podcert
+  ref:
+    tag: "1.0.1"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: substrate-podcert
+  namespace: podcertificate-controller-system
+spec:
+  interval: 1h
+  timeout: 10m
+  releaseName: substrate-podcert
+  chartRef:
+    kind: OCIRepository
+    name: substrate-podcert
+    namespace: flux-system
+  install:
+    createNamespace: true
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+---
+# The database for kagent and Substrate: one PostgreSQL, one database
+# ("kagent"), one schema each. Development grade (single replica, no TLS, no
+# pgvector, so no long-term memory); use a managed PostgreSQL for anything
+# else. Roles and schemas are made once, on the first start of an empty
+# volume, by the two setup.sql files of kagent 1.0.1 and Substrate 1.0.1,
+# unchanged. The passwords come from the Secret `postgres-credentials` that
+# `make seed` creates.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: kagent
+data:
+  10-kagent.sh: |
+    psql --no-psqlrc --single-transaction -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d kagent \
+      --set=kagent_schema=kagent \
+      --set=kagent_owner_role=kagent_owner \
+      --set=kagent_owner_user=kagent_owner_user \
+      --set=kagent_readwrite_role=kagent_readwrite \
+      --set=kagent_readwrite_user=kagent_readwrite_user \
+      --command='\getenv kagent_owner_password KAGENT_OWNER_PASSWORD' \
+      --command='\getenv kagent_readwrite_password KAGENT_READWRITE_PASSWORD' \
+      --file=/etc/postgres-sql/kagent-setup.sql
+  20-substrate.sh: |
+    psql --no-psqlrc --single-transaction -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d kagent \
+      --set=substrate_schema=substrate \
+      --set=substrate_owner_role=substrate_owner \
+      --set=substrate_owner_user=substrate_owner_user \
+      --set=substrate_readwrite_role=substrate_readwrite \
+      --set=substrate_readwrite_user=substrate_readwrite_user \
+      --command='\getenv substrate_owner_password SUBSTRATE_OWNER_PASSWORD' \
+      --command='\getenv substrate_readwrite_password SUBSTRATE_READWRITE_PASSWORD' \
+      --file=/etc/postgres-sql/substrate-setup.sql
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-sql
+  namespace: kagent
+data:
+  # go/core/pkg/postgressetup/setup.sql of kagent v1.0.1
+  kagent-setup.sql: |
+    -- Copyright 2026 The Kagent Authors.
+    --
+    -- Licensed under the Apache License, Version 2.0 (the "License");
+    -- you may not use this file except in compliance with the License.
+    -- You may obtain a copy of the License at
+    --
+    --     http://www.apache.org/licenses/LICENSE-2.0
+    --
+    -- Unless required by applicable law or agreed to in writing, software
+    -- distributed under the License is distributed on an "AS IS" BASIS,
+    -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    -- See the License for the specific language governing permissions and
+    -- limitations under the License.
+
+    -- Creates Kagent's owner and read/write roles, their login users, and the
+    -- schema. Run it with psql as a database administrator, in one transaction,
+    -- with every variable set:
+    --
+    --   psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction \
+    --     --set=kagent_schema=kagent \
+    --     --set=kagent_owner_role=kagent_owner \
+    --     --set=kagent_owner_user=kagent_owner_user \
+    --     --set=kagent_owner_password= \
+    --     --set=kagent_readwrite_role=kagent_readwrite \
+    --     --set=kagent_readwrite_user=kagent_readwrite_user \
+    --     --set=kagent_readwrite_password= \
+    --     --file=setup.sql
+    --
+    -- The owner role owns the schema and every object migrations create. The
+    -- read/write role can read and write rows but not change the schema. Each
+    -- login's password is set to its variable on every run; an empty value removes
+    -- it, for logins that authenticate with certificates.
+
+    -- \gset keeps the passwords out of psql's output.
+    SELECT
+        set_config('kagent.setup_schema', :'kagent_schema', true) AS schema,
+        set_config('kagent.setup_owner_role', :'kagent_owner_role', true) AS owner_role,
+        set_config('kagent.setup_owner_user', :'kagent_owner_user', true) AS owner_user,
+        set_config('kagent.setup_owner_password', :'kagent_owner_password', true) AS owner_password,
+        set_config('kagent.setup_readwrite_role', :'kagent_readwrite_role', true) AS readwrite_role,
+        set_config('kagent.setup_readwrite_user', :'kagent_readwrite_user', true) AS readwrite_user,
+        set_config('kagent.setup_readwrite_password', :'kagent_readwrite_password', true) AS readwrite_password
+    \gset
+
+    DO $setup$
+    DECLARE
+        schema_name text := current_setting('kagent.setup_schema');
+        owner_role text := current_setting('kagent.setup_owner_role');
+        owner_user text := current_setting('kagent.setup_owner_user');
+        owner_password text := NULLIF(current_setting('kagent.setup_owner_password'), '');
+        readwrite_role text := current_setting('kagent.setup_readwrite_role');
+        readwrite_user text := current_setting('kagent.setup_readwrite_user');
+        readwrite_password text := NULLIF(current_setting('kagent.setup_readwrite_password'), '');
+        managed record;
+        role_attrs record;
+        schema_owner text;
+    BEGIN
+        -- Outside a transaction, psql's autocommit discards the settings above.
+        IF schema_name = '' OR owner_role = '' OR owner_user = '' OR readwrite_role = '' OR readwrite_user = '' THEN
+            RAISE EXCEPTION 'set kagent_schema and the kagent_owner_* and kagent_readwrite_* role and user variables, and run the script in one transaction';
+        END IF;
+        -- A shared name would merge the owner's and the read/write login's privileges.
+        IF (SELECT count(DISTINCT name) FROM unnest(ARRAY[owner_role, owner_user, readwrite_role, readwrite_user]) AS name) <> 4 THEN
+            RAISE EXCEPTION 'the owner and read/write role and user names must all be different';
+        END IF;
+
+        PERFORM pg_advisory_xact_lock(hashtextextended('kagent:setup:' || schema_name, 0));
+
+        FOR managed IN SELECT * FROM (VALUES
+            (owner_role, false, NULL::text),
+            (readwrite_role, false, NULL::text),
+            (owner_user, true, owner_password),
+            (readwrite_user, true, readwrite_password)
+        ) AS roles(name, can_login, password) LOOP
+            SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolinherit
+              INTO role_attrs FROM pg_roles WHERE rolname = managed.name;
+            IF NOT FOUND THEN
+                IF managed.can_login THEN
+                    EXECUTE format('CREATE ROLE %I LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', managed.name);
+                ELSE
+                    EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', managed.name);
+                END IF;
+            ELSIF role_attrs.rolcanlogin <> managed.can_login OR role_attrs.rolsuper
+               OR role_attrs.rolcreatedb OR role_attrs.rolcreaterole OR role_attrs.rolreplication
+               OR (managed.can_login AND role_attrs.rolinherit) THEN
+                RAISE EXCEPTION 'managed PostgreSQL role "%" conflicts with the required attributes', managed.name;
+            END IF;
+            IF managed.can_login THEN
+                EXECUTE format('ALTER ROLE %I PASSWORD %L', managed.name, managed.password);
+            END IF;
+        END LOOP;
+
+        EXECUTE format('GRANT %I TO %I', owner_role, owner_user);
+        EXECUTE format('GRANT %I TO %I', readwrite_role, readwrite_user);
+
+        SELECT pg_get_userbyid(nspowner) INTO schema_owner FROM pg_namespace WHERE nspname = schema_name;
+        IF NOT FOUND THEN
+            EXECUTE format('CREATE SCHEMA %I AUTHORIZATION %I', schema_name, owner_role);
+        ELSIF schema_owner <> owner_role THEN
+            RAISE EXCEPTION 'PostgreSQL schema "%" is owned by "%", not "%"', schema_name, schema_owner, owner_role;
+        END IF;
+
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', schema_name);
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', owner_role, schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I', owner_role, schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT EXECUTE ON ROUTINES TO %I', owner_role, schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT USAGE ON TYPES TO %I', owner_role, schema_name, readwrite_role);
+    END
+    $setup$;
+  # pkg/postgressetup/setup.sql of Agent Substrate v1.0.1
+  substrate-setup.sql: |
+    -- Copyright 2026 The Agent Substrate Authors
+    --
+    -- Licensed under the Apache License, Version 2.0 (the "License");
+    -- you may not use this file except in compliance with the License.
+    -- You may obtain a copy of the License at
+    --
+    --     http://www.apache.org/licenses/LICENSE-2.0
+    --
+    -- Unless required by applicable law or agreed to in writing, software
+    -- distributed under the License is distributed on an "AS IS" BASIS,
+    -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    -- See the License for the specific language governing permissions and
+    -- limitations under the License.
+
+    SELECT
+        set_config('agent_substrate.setup_schema', :'substrate_schema', true) AS schema,
+        set_config('agent_substrate.setup_owner_role', :'substrate_owner_role', true) AS owner_role,
+        set_config('agent_substrate.setup_owner_user', :'substrate_owner_user', true) AS owner_user,
+        set_config('agent_substrate.setup_owner_password', :'substrate_owner_password', true) AS owner_password,
+        set_config('agent_substrate.setup_readwrite_role', :'substrate_readwrite_role', true) AS readwrite_role,
+        set_config('agent_substrate.setup_readwrite_user', :'substrate_readwrite_user', true) AS readwrite_user,
+        set_config('agent_substrate.setup_readwrite_password', :'substrate_readwrite_password', true) AS readwrite_password
+    \gset
+
+    DO $setup$
+    DECLARE
+        schema_name text := current_setting('agent_substrate.setup_schema');
+        owner_role text := current_setting('agent_substrate.setup_owner_role');
+        owner_user text := current_setting('agent_substrate.setup_owner_user');
+        owner_password text := NULLIF(current_setting('agent_substrate.setup_owner_password'), '');
+        readwrite_role text := current_setting('agent_substrate.setup_readwrite_role');
+        readwrite_user text := current_setting('agent_substrate.setup_readwrite_user');
+        readwrite_password text := NULLIF(current_setting('agent_substrate.setup_readwrite_password'), '');
+        managed record;
+        role_attrs record;
+        schema_owner text;
+    BEGIN
+        PERFORM pg_advisory_xact_lock(hashtextextended('agent-substrate:setup:' || schema_name, 0));
+
+        FOR managed IN SELECT * FROM (VALUES
+            (owner_role, false, NULL::text),
+            (readwrite_role, false, NULL::text),
+            (owner_user, true, owner_password),
+            (readwrite_user, true, readwrite_password)
+        ) AS roles(name, can_login, password) LOOP
+            SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolinherit
+              INTO role_attrs FROM pg_roles WHERE rolname = managed.name;
+            IF NOT FOUND THEN
+                IF managed.can_login THEN
+                    EXECUTE format('CREATE ROLE %I LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', managed.name);
+                ELSE
+                    EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', managed.name);
+                END IF;
+            ELSIF role_attrs.rolcanlogin <> managed.can_login OR role_attrs.rolsuper
+               OR role_attrs.rolcreatedb OR role_attrs.rolcreaterole OR role_attrs.rolreplication
+               OR (managed.can_login AND role_attrs.rolinherit) THEN
+                RAISE EXCEPTION 'managed PostgreSQL role "%" conflicts with the required attributes', managed.name;
+            END IF;
+            IF managed.can_login THEN
+                EXECUTE format('ALTER ROLE %I PASSWORD %L', managed.name, managed.password);
+            END IF;
+        END LOOP;
+
+        EXECUTE format('GRANT %I TO %I', owner_role, owner_user);
+        EXECUTE format('GRANT %I TO %I', readwrite_role, readwrite_user);
+
+        SELECT pg_get_userbyid(nspowner) INTO schema_owner FROM pg_namespace WHERE nspname = schema_name;
+        IF NOT FOUND THEN
+            EXECUTE format('CREATE SCHEMA %I AUTHORIZATION %I', schema_name, owner_role);
+        ELSIF schema_owner <> owner_role THEN
+            RAISE EXCEPTION 'PostgreSQL schema "%" is owned by "%", not "%"', schema_name, schema_owner, owner_role;
+        END IF;
+
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', schema_name);
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', owner_role, schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I', owner_role, schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT EXECUTE ON ROUTINES TO %I', owner_role, schema_name, readwrite_role);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT USAGE ON TYPES TO %I', owner_role, schema_name, readwrite_role);
+    END
+    $setup$;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kagent-postgresql
+  namespace: kagent
+spec:
+  selector:
+    app: kagent-postgresql
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kagent-postgresql
+  namespace: kagent
+spec:
+  serviceName: kagent-postgresql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kagent-postgresql
+  template:
+    metadata:
+      labels:
+        app: kagent-postgresql
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+          env:
+            - name: POSTGRES_DB
+              value: kagent
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: ADMIN_PASSWORD
+            - name: KAGENT_OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: KAGENT_OWNER_PASSWORD
+            - name: KAGENT_READWRITE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: KAGENT_READWRITE_PASSWORD
+            - name: SUBSTRATE_OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: SUBSTRATE_OWNER_PASSWORD
+            - name: SUBSTRATE_READWRITE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: SUBSTRATE_READWRITE_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "pg_isready -h 127.0.0.1 -U postgres -d kagent"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+            - name: sql
+              mountPath: /etc/postgres-sql
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+        - name: sql
+          configMap:
+            name: postgres-sql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# Whose tokens the Substrate API accepts: ServiceAccount tokens of this
+# cluster, made for the API's own audience. A kind cluster's issuer is
+# in-cluster (https://kubernetes.default.svc.cluster.local), so the API server
+# reads the cluster's discovery document with its own projected token and CA.
+# Check the issuer with: kubectl get --raw /.well-known/openid-configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ate-api-authentication
+  namespace: ate-system
+data:
+  authentication.yaml: |
+    jwtProviders:
+    - name: kubernetes
+      issuer: https://kubernetes.default.svc.cluster.local
+      audiences: [api.ate-system.svc]
+      certificateAuthorityFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      discoveryTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+---
+# Default credentials of Substrate's bundled in-cluster object store (RustFS),
+# read by atelet. They protect nothing outside the cluster.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kagent-rustfs-credentials
+  namespace: ate-system
+stringData:
+  AWS_ACCESS_KEY_ID: rustfsadmin
+  AWS_SECRET_ACCESS_KEY: rustfsadmin
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: substrate-atelet
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: oci://ghcr.io/kagent-dev/substrate/helm/substrate-atelet
+  ref:
+    tag: "1.0.1"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+# atelet runs the workers on each node. It is its own release, named
+# substrate-atelet, because kagent's guide requires it (atelet.enabled is
+# false in the substrate release below).
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: substrate-atelet
+  namespace: ate-system
+spec:
+  interval: 1h
+  timeout: 10m
+  releaseName: substrate-atelet
+  chartRef:
+    kind: OCIRepository
+    name: substrate-atelet
+    namespace: flux-system
+  dependsOn:
+    - name: substrate-crds
+    - name: substrate-podcert
+      namespace: podcertificate-controller-system
+  install:
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+  values:
+    # Must match the preview list of the substrate release.
+    preview:
+      - PerTemplateSnapshotLocation
+      - GoldenEgressPolicy
+    objectStore:
+      backend: s3
+      endpoint: http://rustfs.ate-system.svc:9000
+      region: us-east-1
+      pathStyle: true
+      credentialsSecret: kagent-rustfs-credentials
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: substrate
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: oci://ghcr.io/kagent-dev/substrate/helm/substrate
+  ref:
+    tag: "1.0.1"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: substrate
+  namespace: ate-system
+spec:
+  interval: 1h
+  timeout: 10m
+  releaseName: substrate
+  chartRef:
+    kind: OCIRepository
+    name: substrate
+    namespace: flux-system
+  dependsOn:
+    - name: substrate-atelet
+  install:
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+  values:
+    atelet:
+      enabled: false
+    preview:
+      - PerTemplateSnapshotLocation
+      - GoldenEgressPolicy
+    # The kagent controller and the ate-client ServiceAccount own the API.
+    # Without the controller entry every Agent reports
+    # RuntimePreparationFailed (PermissionDenied).
+    ateApi:
+      authorization:
+        bootstrapOwners:
+          - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+          - system:serviceaccount:ate-system:ate-client
+    # The kagent controller sends traffic to agents through the router.
+    atenetRouter:
+      ingressAllowedSPIFFEIDs:
+        - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+    # The kagent atespace may read Secrets of the kagent namespace, where the
+    # agents and the Secrets they read live. The provider denies everything
+    # else until a policy allows it.
+    credentialProvider:
+      namespacePolicies:
+        - atespace: kagent
+          allowedNamespaces: [kagent]

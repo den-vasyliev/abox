@@ -82,6 +82,13 @@ export KUBECONFIG=~/.kube/config
 
 cd ..
 
+# Secrets the kagent 1.0 / Agent Substrate releases need and Git must not hold
+# (CA pools, database passwords, the model key). Flux reconciles the releases
+# on its own; their pods wait for these and then start. Set OPENAI_API_KEY
+# first for agents that can answer.
+log "Creating kagent and Substrate secrets..."
+bash "${SCRIPT_DIR}/seed.sh"
+
 # Install cloud-provider-kind (LoadBalancer support)
 if [[ -n "${PLATFORM_OS}" && -n "${PLATFORM_ARCH}" ]]; then
   log "Installing cloud-provider-kind..."

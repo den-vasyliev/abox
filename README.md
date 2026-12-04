@@ -9,16 +9,18 @@
 | Component | Role |
 |---|---|
 | **agentgateway v2.2.1** | AI-aware API gateway (Gateway API–native, MCP-aware) |
-| **kagent 0.10.1** | Kubernetes-native AI agent framework |
+| **kagent 1.0.1** | Kubernetes-native AI agent framework; every agent runs on Agent Substrate |
+| **Agent Substrate 1.0.1** | Sandboxed (gVisor) runtime that snapshots idle agents; PostgreSQL, object store and certificate controller included |
 | **Qdrant 1.19.1** | Vector database for retrieval |
 | **Arize Phoenix 12.0.10** | LLM observability — tracing, evals, prompt playground |
 | **Flux CD 2.x** | GitOps/GitLessOps operator — keeps the cluster in sync with OCI artifacts |
-| **KinD** | Local Kubernetes (1 control-plane + 2 workers) - can be any k8s |
+| **KinD** | Local Kubernetes 1.37 (1 control-plane + 2 workers). Any Kubernetes 1.37+ works |
 | **cloud-provider-kind** | LoadBalancer support so gateway gets a real IP for local development |
 
 ## Quickstart
 
 ```bash
+export OPENAI_API_KEY=...   # the default agents' model key (optional: without it agents start but cannot answer)
 make run
 ```
 
@@ -26,7 +28,8 @@ That's it. Installs OpenTofu and k9s, provisions the cluster, bootstraps Flux, a
 
 ```bash
 kubectl get gateway,httproute -A        # gateway is up
-kubectl get agents -n kagent            # agent runtime is up
+kubectl get pods -n ate-system          # Agent Substrate is up
+kubectl get workerpools,harnesses -n kagent   # agent runtime is up
 kubectl get svc -n agentgateway-system  # grab the LoadBalancer IP
 ```
 
@@ -41,8 +44,9 @@ make run  →  scripts/setup.sh
       → Flux Operator + FluxInstance   via the upstream flux-operator-bootstrap module
       → ResourceSetInputProvider   polls oci://ghcr.io/den-vasyliev/abox/releases
       → ResourceSet                creates OCIRepository + 2 Kustomizations
-          → releases/crds/    gateway-api-crds, agentgateway-crds, kagent-crds
+          → releases/crds/    gateway-api-crds, agentgateway-crds, substrate-crds, kagent-crds
           → releases/         agentgateway (Gateway + GatewayClass)
+                              substrate (podcert, PostgreSQL, atelet, control plane)
                               kagent (agent runtime + HTTPRoute)
 ```
 
@@ -62,7 +66,8 @@ make push   # bumps patch version, tags, pushes → CI publishes OCI artifact �
 |---|---|
 | `bootstrap/` | OpenTofu: KinD + Flux bootstrap (operator, instance, RSIP, ResourceSet) |
 | `bootstrap/flux-instance.yaml` | `FluxInstance` applied by the bootstrap Job |
-| `releases/crds/` | CRD HelmReleases: gateway-api, agentgateway, kagent |
+| `releases/crds/` | CRD HelmReleases: gateway-api, agentgateway, substrate, kagent |
+| `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords and model key as Secrets (`make seed`) |
 | `releases/` | App HelmReleases + Gateway + HTTPRoutes |
 | `scripts/setup.sh` | Full setup script (`make run`) |
 | `.github/workflows/flux-push.yaml` | CI: publish `releases/` as OCI artifact on `v*` tags |

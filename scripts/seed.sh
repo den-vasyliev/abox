@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Create the Secrets the kagent 1.0 / Agent Substrate releases need and Git must
+# not hold: the CA and JWT pools Substrate signs identities with, the database
+# passwords, and the model API key.
+#
+# Safe to run again: pools and passwords that exist are left alone (a pool or a
+# password that changed would no longer match the identities and the database
+# volume made from it); the connection-string Secrets are rebuilt from the
+# passwords; the model key is replaced when $OPENAI_API_KEY is set.
+#
+# Values travel through 0600 files in a private temporary directory, never on a
+# command line.
+#
+# Environment:
+#   KUBECONFIG      the cluster (default ~/.kube/config)
+#   OPENAI_API_KEY  the model key; without it a placeholder is created so the
+#                   default agents start, and they cannot answer until it is set
+#   ATE_VERSION     kubectl-ate release (default v1.0.1)
+set -euo pipefail
+umask 077
+
+ATE_VERSION="${ATE_VERSION:-v1.0.1}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+log() { echo "[$(date '+%H:%M:%S')] seed: $*"; }
+
+for bin in kubectl jq openssl curl; do
+  command -v "$bin" >/dev/null || { echo "seed: $bin is required" >&2; exit 1; }
+done
+
+# kubectl-ate: the plugin that makes the pools.
+if ! command -v kubectl-ate >/dev/null; then
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
+  asset="kubectl-ate-${os}-${arch}"
+  base="https://github.com/kagent-dev/substrate/releases/download/${ATE_VERSION}"
+  log "installing kubectl-ate ${ATE_VERSION}"
+  curl -fsSL -o "$tmp/$asset" "$base/$asset"
+  curl -fsSL -o "$tmp/$asset.sha256" "$base/$asset.sha256"
+  want="$(awk '{print $1}' "$tmp/$asset.sha256")"
+  got="$(openssl dgst -sha256 "$tmp/$asset" | awk '{print $NF}')"
+  [ "$want" = "$got" ] || { echo "seed: kubectl-ate checksum mismatch" >&2; exit 1; }
+  chmod +x "$tmp/$asset"
+  mkdir -p "$HOME/.local/bin"
+  mv "$tmp/$asset" "$HOME/.local/bin/kubectl-ate"
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
+have() { kubectl -n "$1" get secret "$2" >/dev/null 2>&1; }
+
+ns() { kubectl create namespace "$1" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; }
+ns podcertificate-controller-system
+ns ate-system
+ns kagent
+
+# CA pools that sign service DNS, database login and pod identity certificates.
+for pool in service-dns-ca-pool postgres-ca-pool pod-identity-ca-pool; do
+  if have podcertificate-controller-system "$pool"; then
+    log "$pool exists"
+  else
+    kubectl ate admin make-ca-pool --ca-id=1 --key-type=ED25519 \
+      --name="$pool" --secret-namespace=podcertificate-controller-system
+    log "made $pool"
+  fi
+done
+
+# Actor identity pools.
+if have ate-system actor-id-jwt-pool; then
+  log "actor-id-jwt-pool exists"
+else
+  kubectl ate admin make-jwt-pool --key-id=1 --name=actor-id-jwt-pool --secret-namespace=ate-system
+  log "made actor-id-jwt-pool"
+fi
+if have ate-system actor-id-ca-pool; then
+  log "actor-id-ca-pool exists"
+else
+  kubectl ate admin make-ca-pool --ca-id=1 --key-type=ED25519 \
+    --name=actor-id-ca-pool --secret-namespace=ate-system
+  log "made actor-id-ca-pool"
+fi
+
+# The egress CA: Substrate terminates outbound TLS at its egress gateway to
+# inject model and MCP credentials. Without it every outbound HTTPS call from
+# an agent fails.
+if have ate-system egress-mitm-ca-pool; then
+  log "egress-mitm-ca-pool exists"
+else
+  kubectl ate admin make-ca-pool --ca-id=1 --key-type=ECDSAP256 \
+    --name=egress-mitm-ca-pool --secret-namespace=ate-system
+  log "made egress-mitm-ca-pool"
+fi
+
+# The actor identity root certificate the Substrate API server reads.
+if ! have ate-system actor-id-ca-certs; then
+  kubectl -n ate-system get secret actor-id-ca-pool -o jsonpath='{.data.pool}' \
+    | base64 --decode \
+    | jq -r '.CAs[0].RootCertificateDER' | base64 --decode \
+    | openssl x509 -inform der -outform pem > "$tmp/ca.crt"
+  kubectl -n ate-system create secret generic actor-id-ca-certs \
+    --from-file=ca.crt="$tmp/ca.crt"
+  log "made actor-id-ca-certs"
+fi
+
+# Database passwords: made once. The database volume is initialised with them
+# on its first start, so they must not change afterwards.
+if have kagent postgres-credentials; then
+  log "postgres-credentials exists"
+else
+  for k in ADMIN KAGENT_OWNER KAGENT_READWRITE SUBSTRATE_OWNER SUBSTRATE_READWRITE; do
+    openssl rand -hex 24 | tr -d '\n' > "$tmp/${k}_PASSWORD"
+  done
+  kubectl -n kagent create secret generic postgres-credentials \
+    --from-file=ADMIN_PASSWORD="$tmp/ADMIN_PASSWORD" \
+    --from-file=KAGENT_OWNER_PASSWORD="$tmp/KAGENT_OWNER_PASSWORD" \
+    --from-file=KAGENT_READWRITE_PASSWORD="$tmp/KAGENT_READWRITE_PASSWORD" \
+    --from-file=SUBSTRATE_OWNER_PASSWORD="$tmp/SUBSTRATE_OWNER_PASSWORD" \
+    --from-file=SUBSTRATE_READWRITE_PASSWORD="$tmp/SUBSTRATE_READWRITE_PASSWORD"
+  log "made postgres-credentials"
+fi
+
+# Connection strings, rebuilt from those passwords. Hex passwords are safe in a
+# URL. The development database has no TLS.
+secret_value() { kubectl -n kagent get secret postgres-credentials -o jsonpath="{.data.$1}" | base64 --decode; }
+host="kagent-postgresql.kagent.svc:5432/kagent?sslmode=disable"
+conn() { # NAMESPACE SECRET KEY USER PASSWORD_KEY
+  printf 'postgresql://%s:%s@%s' "$4" "$(secret_value "$5")" "$host" > "$tmp/conn"
+  kubectl -n "$1" create secret generic "$2" --from-file="$3=$tmp/conn" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+}
+conn kagent    kagent-postgres-owner        ownerConnectionString     kagent_owner_user          KAGENT_OWNER_PASSWORD
+conn kagent    kagent-postgres-readwrite    readWriteConnectionString kagent_readwrite_user      KAGENT_READWRITE_PASSWORD
+conn ate-system substrate-postgres-owner     ownerConnectionString     substrate_owner_user       SUBSTRATE_OWNER_PASSWORD
+conn ate-system substrate-postgres-readwrite readWriteConnectionString substrate_readwrite_user   SUBSTRATE_READWRITE_PASSWORD
+log "connection secrets written"
+
+# The model key the default agents use.
+if [ -n "${OPENAI_API_KEY:-}" ]; then
+  printf '%s' "$OPENAI_API_KEY" > "$tmp/openai"
+  kubectl -n kagent create secret generic kagent-openai \
+    --from-file=OPENAI_API_KEY="$tmp/openai" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  log "kagent-openai set from OPENAI_API_KEY"
+elif ! have kagent kagent-openai; then
+  printf 'unset' > "$tmp/openai"
+  kubectl -n kagent create secret generic kagent-openai --from-file=OPENAI_API_KEY="$tmp/openai"
+  log "WARNING: OPENAI_API_KEY is not set; kagent-openai holds a placeholder and agents cannot answer"
+  log "         export OPENAI_API_KEY=... and run 'make seed' again"
+fi
+
+log "done"

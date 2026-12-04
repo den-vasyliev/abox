@@ -76,7 +76,7 @@ Use CODEBASE.md §Forbidden Patterns and REVIEW.md §What to Flag as your checkl
 - `ref.tag: latest` in any HelmRelease or OCIRepository
 - HTTPRoute referencing a gateway in another namespace without a ReferenceGrant
 - `hashicorp/kubernetes` provider used for RSIP or ResourceSet (must be `gavinbunney/kubectl`)
-- kagent version bumped past `0.7.23` without label validation
+- kagent version bumped without re-checking the `+` build-metadata fixes (image tags, label post-renderer)
 - `make push` patch logic that would allow patch > 9
 
 ### False Positives

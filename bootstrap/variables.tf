@@ -38,3 +38,15 @@ variable "bootstrap_revision" {
   type        = number
   default     = 1
 }
+
+variable "kind_node_image" {
+  description = "kind node image. kagent 1.0 / Agent Substrate need Kubernetes 1.37 or later (PodCertificateRequest, ClusterTrustBundle GA); kind v0.32 or later."
+  type        = string
+  default     = "kindest/node:v1.37.0"
+}
+
+variable "releases_filter" {
+  description = "Regex of the releases artifact tags the cluster may follow (limit 1, newest wins). Main is pinned to its own last release; a feature branch has its own artifact repository (see releases_artifact) and sets this to ^\\d+\\.\\d+\\.\\d+$."
+  type        = string
+  default     = "^0\\.6\\.5$"
+}

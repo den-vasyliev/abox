@@ -88,7 +88,7 @@ When unsure: default to `[suggestion]`.
 
 **Flag `[important]`:**
 - `hashicorp/kubernetes` provider used instead of `gavinbunney/kubectl` for RSIP or ResourceSet — breaks single-pass `tofu apply`
-- kagent bumped past `0.7.23` without verifying label values — `+` build metadata in labels is invalid in Kubernetes
+- kagent version bumped without re-checking the `+` build-metadata fixes (explicit image tags, label post-renderer) — `+` is invalid in labels and image tags
 - Patch version in `make push` logic allowed to exceed 9 — RSIP lexicographic sort will stop picking it up
 
 **Suggest `[suggestion]`:**
@@ -128,7 +128,7 @@ The Gateway lives in `agentgateway-system`. HTTPRoutes for new apps will be in t
 RSIP sorts OCI artifact tags lexicographically. `0.3.10` sorts before `0.3.9`, so RSIP won't detect `0.3.10` as newer. The `make push` logic must bump minor (not patch) when patch would exceed 9. Any change to `make push` or the RSIP filter that breaks this is `[important]`.
 
 **kagent `+` build metadata**
-Kubernetes rejects label values containing `+`. kagent versions newer than `0.7.23` embed `+` in their labels. Do not approve a version bump without confirmation that label values are clean. This is `[important]`.
+Kubernetes rejects label values and image tags containing `+`. Flux makes the kagent chart version `X.Y.Z+<digest>`, which the chart copies into `app.kubernetes.io/version` and the controller/UI image tags. `releases/kagent.yaml` sets the tags explicitly and rewrites the label with a post-renderer. Do not approve a kagent version bump without evidence that those two fixes still cover every object (render the chart with a `+` version) and that the tags it sets exist. Removing either fix is `[important]`.
 
 **`latest` tags**
 `ref.tag: latest` is non-reproducible and Flux treats it as a static tag (no update detection). Always use an explicit version. This is `[critical]`.

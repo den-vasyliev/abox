@@ -14,11 +14,12 @@ abox is a **local AI infrastructure sandbox**. A single `make run` provisions a 
 
 | Layer | Tech | Version |
 |---|---|---|
-| Cluster | KinD | latest |
+| Cluster | KinD, node image Kubernetes 1.37 (Agent Substrate needs `PodCertificateRequest` and `ClusterTrustBundle`, GA in 1.37) | latest |
 | GitOps operator | Flux CD (Flux Operator + FluxInstance) | 2.x |
 | Infrastructure as code | OpenTofu | latest |
 | AI gateway | agentgateway | v2.2.1 |
-| Agent runtime | kagent | 0.10.1 |
+| Agent runtime | kagent (runs every agent on Agent Substrate) | 1.0.1 |
+| Agent sandbox runtime | Agent Substrate (gVisor sandboxes, snapshots idle agents) | 1.0.1 |
 | Gateway API | gateway-api (experimental channel) | v1.6.2 |
 | Vector database | qdrant | 1.19.1 |
 | LLM observability | Arize Phoenix | 12.0.10 |
@@ -75,13 +76,17 @@ releases/
   crds/              CRD HelmReleases (must reconcile before releases/)
     gateway-api-crds.yaml
     agentgateway-crds.yaml
+    substrate-crds.yaml
     kagent-crds.yaml
     kustomization.yaml
   agentgateway.yaml  agentgateway HelmRelease + Gateway resource
+  kind-nodes.yaml    DaemonSet: proxy ARP/NDP on each kind node (Substrate needs it)
+  substrate.yaml     Substrate: podcert controller, dev PostgreSQL, atelet, substrate
   kagent.yaml        kagent HelmRelease + HTTPRoute + ReferenceGrant
   kustomization.yaml
 scripts/
   setup.sh           Called by make run
+  seed.sh            Called by setup.sh and make seed: CA/JWT pools, DB passwords, model key
 .github/
   workflows/
     flux-push.yaml   Publishes releases/ as OCI artifact on v* tags
@@ -93,8 +98,10 @@ scripts/
 |---|---|---|
 | agentgateway | `agentgateway-system` | Gateway API controller; handles AI/MCP-aware routing |
 | Gateway `agentgateway-external` | `agentgateway-system` | Single ingress point, port 80, allows routes from all namespaces |
-| kagent | `kagent` | AI agent runtime; exposes MCP server on `:8083`, UI on `:8080` |
-| HTTPRoute `kagent` | `kagent` | Routes `/api` → kagent MCP, `/` → kagent UI |
+| Agent Substrate | `ate-system`, `podcertificate-controller-system` | Sandboxed runtime for agents: API server, controller, router, atelet, pod certificate controller |
+| kagent-postgresql | `kagent` | Development PostgreSQL shared by kagent and Substrate (one database, one schema each) |
+| kagent | `kagent` | AI agent runtime; gRPC API on `:8083` (not routed through the gateway), UI on `:8080`; `kagent-default` WorkerPool and Harnesses |
+| HTTPRoute `kagent` | `kagent` | Routes `/` → kagent UI |
 | ReferenceGrant `kagent` | `kagent` | Allows the HTTPRoute to reference the gateway in a different namespace |
 
 ---
@@ -140,7 +147,11 @@ scripts/
 
 **`gavinbunney/kubectl` provider** — Used for RSIP and ResourceSet manifests because it skips CRD schema validation at plan time. This allows a single `tofu apply` to install Flux and immediately create Flux CRD instances.
 
-**kagent pinned to `0.7.23`** — Newer versions embed `+` build metadata in label values, which Kubernetes rejects as invalid. Do not upgrade without verifying label values are clean semver.
+**kagent's `+` build metadata** — Flux appends the artifact digest to the chart version (`1.0.1+<digest>`), and kagent's chart (no `appVersion`) copies it into `app.kubernetes.io/version` and into the controller and UI image tags, which Kubernetes and the image reference reject. `releases/kagent.yaml` therefore sets the image tags explicitly and rewrites the label with a post-renderer. Verified for 1.0.1 with `helm template` on a chart whose version carries a `+`. Re-check on every bump; keep both fixes until the chart sets `appVersion`.
+
+**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
+
+**kind specifics for Agent Substrate** — Kubernetes 1.37 node image (no feature gates needed from 1.37), kind's default kube-proxy mode, parallel image pulls in the kubelet, and proxy ARP/NDP on every node (`releases/kind-nodes.yaml`, a DaemonSet because node sysctls reset when a node restarts). Taken from Agent Substrate's own `hack/create-kind-cluster.sh`.
 
 **`gateway-api-crds` as a Helm chart** — Managed via HelmRelease (`ghcr.io/den-vasyliev/gateway-api-crds:1.4.0`), not a raw Kustomization. This gives Flux lifecycle management (install, upgrade, uninstall) over the CRDs.
 

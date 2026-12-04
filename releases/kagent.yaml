@@ -2,6 +2,11 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: kagent
+  labels:
+    # Substrate's NetworkPolicies deny ingress to ate-system except from
+    # namespaces with this label. Without it the controller fails at startup
+    # with "context deadline exceeded".
+    ate.dev/api-access: "true"
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
@@ -12,7 +17,7 @@ spec:
   interval: 1h
   url: oci://ghcr.io/kagent-dev/kagent/helm/kagent
   ref:
-    tag: "0.10.1"
+    tag: "1.0.1"
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -21,73 +26,85 @@ metadata:
   namespace: kagent
 spec:
   interval: 1h
+  timeout: 12m
   releaseName: kagent
   # Flux appends the OCIRepository artifact digest to the chart version as
-  # semver build metadata, so Helm sees 0.10.1+dc7fc6109072. kagent's Chart.yaml
+  # semver build metadata, so Helm sees 1.0.1+<digest>. kagent's Chart.yaml
   # has no appVersion, so app.kubernetes.io/version falls back to .Chart.Version
   # and inherits the '+', which Kubernetes rejects as a label value:
   #
   #   ServiceAccount "kagent-controller" is invalid: metadata.labels:
-  #   Invalid value: "0.10.1+dc7fc6109072"
+  #   Invalid value: "1.0.1+dc7fc6109072"
   #
-  # Subcharts are unaffected -- they carry their own Chart.Version -- which is
-  # why tools, kmcp and grafana-mcp installed while the controller, UI,
-  # postgresql, ModelConfig and RemoteMCPServer did not. All 21 broken objects
-  # carry app.kubernetes.io/name=kagent, so rewrite the label on those.
-  #
-  # This is not visible in a local `helm template`: the build metadata is added
-  # by Flux, not by the chart.
+  # Still true of 1.0.1 (checked with `helm template` on the chart with a '+'
+  # version). Every object of the chart, the Harness and WorkerPool resources
+  # included, carries app.kubernetes.io/name=kagent, so rewrite the label on
+  # those. The subcharts carry their own version and are unaffected.
   postRenderers:
   - kustomize:
       patches:
       - patch: |
           - op: add
             path: /metadata/labels/app.kubernetes.io~1version
-            value: "0.10.1"
+            value: "1.0.1"
         target:
           labelSelector: app.kubernetes.io/name=kagent
   dependsOn:
     - name: kagent-crds
       namespace: kagent
+    # The controller connects to the Substrate API at startup.
+    - name: substrate
+      namespace: ate-system
   chartRef:
     kind: OCIRepository
     name: kagent
     namespace: flux-system
   install:
     createNamespace: true
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
   values:
     # Image tags must be set explicitly. Left unset, the chart falls back to
-    # .Chart.Version for the image reference, which Flux has made
-    # 0.10.1+dc7fc6109072 -- and '+' is not legal in a tag:
+    # .Chart.Version for the controller and UI images, which Flux has made
+    # 1.0.1+<digest> -- and '+' is not legal in a tag:
     #
     #   Failed to apply default image tag
-    #   "ghcr.io/kagent-dev/kagent/controller:0.10.1+dc7fc6109072":
+    #   "ghcr.io/kagent-dev/kagent/controller:1.0.1+dc7fc6109072":
     #   invalid reference format ... InvalidImageName
     #
-    # The chart sanitises the '+' for helm.sh/chart but not for the image tags
-    # or app.kubernetes.io/version, which the postRenderer above handles.
-    # Postgres and the subcharts pin their own images and are unaffected.
-    tag: "0.10.1"
+    # (also checked on 1.0.1). The tools image has its own tag.
+    tag: "1.0.1"
     controller:
       image:
-        tag: "0.10.1"
+        tag: "1.0.1"
+      # The certificates the controller presents to the Substrate API, and the
+      # trust bundle that verifies it.
+      substrateClientCertificate:
+        enabled: true
     ui:
       image:
-        tag: "0.10.1"
-    # 0.10.x drops the per-tool toggles that used to disable querydoc, so the
-    # kagent-tools subchart is left at its default.
-    istio-agent:
-      enabled: false
-    cilium-policy-agent:
-      enabled: false
-    cilium-manager-agent:
-      enabled: false
-    cilium-debug-agent:
-      enabled: false
+        tag: "1.0.1"
+    config:
+      server:
+        grpcReflection: true
+    # The kagent-default WorkerPool. The worker image is tagged with the
+    # Substrate version: the Substrate controller starts each worker with the
+    # flags of its own version.
+    substrateWorkerPool:
+      create: true
+      workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.1
+    # The kagent-default, codex-default and claude-default Harnesses, on that
+    # WorkerPool. Snapshots go to s3://ate-snapshots/kagent/ in Substrate's
+    # bundled object store.
+    harnesses:
+      enabled: true
+    # The chart reads the key from the Secret kagent-openai, which `make seed`
+    # creates from $OPENAI_API_KEY.
     providers:
       default: openAI
-      openAI:
-        apiKey: OPENAI_API_KEY
 ---
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: ReferenceGrant
@@ -103,6 +120,9 @@ spec:
   - group: ""
     kind: Service
 ---
+# The dashboard only. The controller's port 8083 is a gRPC API in 1.0 (it was
+# the REST API behind /api in 0.x), so it is not routed through the HTTP
+# gateway; reach it with `kubectl port-forward -n kagent svc/kagent-controller 8083:8083`.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -113,14 +133,6 @@ spec:
   - name: agentgateway-external
     namespace: agentgateway-system
   rules:
-  - matches:
-    - path:
-        type: PathPrefix
-        value: /api
-    backendRefs:
-    - name: kagent-controller
-      namespace: kagent
-      port: 8083
   - matches:
     - path:
         type: PathPrefix
