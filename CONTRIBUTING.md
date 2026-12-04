@@ -64,7 +64,7 @@ Conventional commits:
 ```
 feat: add Jaeger tracing HelmRelease
 fix: pin agentgateway to v2.2.1 to avoid label validation error
-chore: bump kagent to 0.7.24
+chore: bump kagent to 1.0.2
 docs: update README quickstart
 ```
 

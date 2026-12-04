@@ -15,7 +15,7 @@ abox is a **local AI infrastructure sandbox**. A single `make run` provisions a 
 | Layer | Tech | Version |
 |---|---|---|
 | Cluster | KinD, node image Kubernetes 1.37 (Agent Substrate needs `PodCertificateRequest` and `ClusterTrustBundle`, GA in 1.37) | latest |
-| GitOps operator | Flux CD (Flux Operator + FluxInstance) | 2.x |
+| GitOps operator | Flux CD (Flux Operator 0.64 + FluxInstance) | 2.x (latest, 2.10 at the time of writing) |
 | Infrastructure as code | OpenTofu | latest |
 | AI gateway | agentgateway (project's own chart stream, cr.agentgateway.dev) | 1.8.1 |
 | Agent runtime | kagent (runs every agent on Agent Substrate) | 1.0.1 |
@@ -45,11 +45,11 @@ KinD cluster
 
 Flux is installed by the upstream
 [`controlplaneio-fluxcd/flux-operator-bootstrap/kubernetes`](https://github.com/controlplaneio-fluxcd/terraform-kubernetes-flux-operator-bootstrap)
-module (v0.8.0). It applies resources with create-if-missing semantics and hands
+module (v0.10.0). It applies resources with create-if-missing semantics and hands
 off to Flux once Flux labels them, so re-applies never fight reconciliation. The
 `FluxInstance` manifest lives at `bootstrap/flux-instance.yaml`.
 
-Needs OpenTofu >= 1.11 and helm/kubernetes providers >= 3.0.
+Needs OpenTofu >= 1.11, helm/kubernetes providers >= 3.0 and the `tehcyx/kind` provider >= 0.13. The kind provider embeds kind: 0.11 embeds v0.31, which cannot start the Kubernetes 1.37 node image Agent Substrate needs (`kubeadm init` fails), 0.13 embeds v0.33.
 
 The ResourceSet creates two Flux Kustomizations:
 
@@ -66,7 +66,7 @@ There is no Git polling. The cluster reconciles from OCI artifacts:
 make push → git tag v* → CI: flux push artifact → RSIP detects new tag → ResourceSet reconciles
 ```
 
-The RSIP filter `^\d+\.\d+\.\d+$` matches only clean semver tags. Pre-release and build metadata tags are ignored.
+The RSIP filter (`releases_filter` in `bootstrap/variables.tf`) is a regex over the artifact's tags with `limit: 1`. `main` pins it to its own last release, `^0\.6\.5$`, because older tags in the `releases` repository come from a feature branch. A feature branch publishes to its own `releases-<branch>` repository (`flux-push.yaml`) and a cluster built from it sets `releases_artifact` and `releases_filter=^\d+\.\d+\.\d+$` (see the README, "Testing a branch").
 
 ### Directory layout
 
@@ -107,6 +107,7 @@ scripts/
 | ego | `ego` | Evaluates agents from OTLP traces; UI on `:8001` (port-forward), OTLP on `:4317`/`:4318` with a bearer token |
 | x-ray | `xray` | Agent memory (MemoryCell CRDs); UI on `:80`, MCP on `:8083` with a bearer token (port-forward) |
 | ReferenceGrant `kagent` | `kagent` | Allows the HTTPRoute to reference the gateway in a different namespace |
+| `kind-node-sysctls` DaemonSet | `kube-system` | Sets proxy ARP/NDP on every kind node at every node start (Substrate needs it) |
 
 ---
 
@@ -115,7 +116,7 @@ scripts/
 ### Adding a new component
 
 1. **CRDs go in `releases/crds/`** as a HelmRelease. Use `install.crds: CreateReplace`.
-2. **Apps go in `releases/`** as a HelmRelease. Add `dependsOn: [name: <crd-release>, namespace: <ns>]`.
+2. **Apps go in `releases/`** as a HelmRelease. Add `dependsOn: [name: <crd-release>, namespace: <ns>]`. Exception: a chart that installs its own CRDs (x-ray, `MemoryCell`) needs neither a CRD release nor the `dependsOn`.
 3. **Namespaces** — define the Namespace resource in the same file as the HelmRelease (Flux handles ordering within a Kustomization).
 4. **Cross-namespace routing** — always add a ReferenceGrant in the app's namespace when an HTTPRoute references the gateway.
 5. All HelmReleases live in the component's own namespace, not `flux-system` (exception: OCIRepository sources stay in `flux-system`).
@@ -123,7 +124,7 @@ scripts/
 ### Versioning
 
 - Versions in HelmReleases must be explicit tags (`ref.tag`), never `latest`.
-- When bumping a component version, update all three tag references that appear in a HelmRelease (chart tag, controller image tag, UI image tag if present).
+- When bumping a component version, update every tag in its file: for kagent that is the chart tag, `tag`, `controller.image.tag`, `ui.image.tag`, the label value in the post-renderer, and the worker image (`substrate` version) — and the CRD chart in `releases/crds/`. Charts of the project's own repository (ego, x-ray) take one `version` in a HelmRelease `chart.spec`.
 
 ### Releasing
 
@@ -136,7 +137,7 @@ scripts/
 | Pattern | Why |
 |---|---|
 | `ref.tag: latest` in any HelmRelease | Non-reproducible; Flux won't detect updates |
-| App HelmRelease without `dependsOn` pointing to its CRD release | CRD may not exist when app reconciles |
+| App HelmRelease without `dependsOn` pointing to its CRD release (charts that ship their own CRDs excepted) | CRD may not exist when app reconciles |
 | HTTPRoute referencing a gateway in another namespace without ReferenceGrant | Route will be rejected by the gateway controller |
 | Namespace resource only in `releases/crds/` when the app is in `releases/` | CRD kustomization runs in a separate reconcile; namespace may not exist when app installs |
 | Patch version > 9 without bumping minor | RSIP uses lexicographic sort: `0.3.10` < `0.3.9` |
@@ -155,8 +156,12 @@ scripts/
 
 **Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords, the ego and x-ray bearer tokens and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
 
+**agentgateway comes from the project's own chart stream** — `cr.agentgateway.dev`, not `ghcr.io/kgateway-dev`. Kubernetes 1.37 rejects every kgateway-dev CRD version checked (2.2.1 to 2.3.0-beta.1): the CEL rules of `AgentgatewayPolicy` exceed the cost budget by 16x. 1.8.1 is accepted (server-side dry-run on a 1.37 API server).
+
+**ego and x-ray charts use a `HelmRepository`** — not an `OCIRepository` with a `chartRef`. Through `chartRef`, helm-controller names the chart version `X.Y.Z+<digest>` and the chart writes it into `helm.sh/chart` unchanged, which Kubernetes rejects. The repository path keeps the plain version. Both are trial installs (sign-in off); see the README before exposing them.
+
 **kind specifics for Agent Substrate** — Kubernetes 1.37 node image (no feature gates needed from 1.37), kind's default kube-proxy mode, parallel image pulls in the kubelet, and proxy ARP/NDP on every node (`releases/kind-nodes.yaml`, a DaemonSet because node sysctls reset when a node restarts). Taken from Agent Substrate's own `hack/create-kind-cluster.sh`.
 
-**`gateway-api-crds` as a Helm chart** — Managed via HelmRelease (`ghcr.io/den-vasyliev/gateway-api-crds:1.4.0`), not a raw Kustomization. This gives Flux lifecycle management (install, upgrade, uninstall) over the CRDs.
+**Gateway API CRDs inline** — `releases/crds/gateway-api-crds.yaml` pulls the experimental channel (v1.6.2) from the Gateway API repository with a `GitRepository` and a Kustomization; the earlier Helm chart held only v1.4.0. The experimental channel is required: agentgateway's informers need the `v1alpha2` TLSRoute and TCPRoute that only it serves. The header of that file has the details.
 
 **Gateway listener allows all namespaces** — `allowedRoutes.namespaces.from: All` on the listener. This is intentional for a local sandbox — every new component can add an HTTPRoute without modifying the Gateway.

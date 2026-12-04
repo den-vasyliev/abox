@@ -24,17 +24,52 @@ export OPENAI_API_KEY=...   # the default agents' model key (optional: without i
 make run
 ```
 
-That's it. Installs OpenTofu and k9s, provisions the cluster, bootstraps Flux, and reconciles all components. When it finishes:
+That's it. Installs OpenTofu, kind and k9s (each only if missing), provisions the cluster, bootstraps Flux, creates the secrets the stack needs (`scripts/seed.sh`), and Flux reconciles all components. Plan on 10 to 15 minutes, mostly image pulls. It needs Docker, about 4 CPUs and 16 GB of memory. When it finishes:
 
 ```bash
-kubectl get gateway,httproute -A        # gateway is up
-kubectl get pods -n ate-system          # Agent Substrate is up
-kubectl get pods -n ego -n xray         # ego and x-ray are up (UIs: kubectl -n ego port-forward svc/ego 8001:8001, kubectl -n xray port-forward svc/xray 8080:80)
+kubectl get gateway,httproute -A              # gateway is up
+kubectl get pods -n ate-system                # Agent Substrate is up
 kubectl get workerpools,harnesses -n kagent   # agent runtime is up
-kubectl get svc -n agentgateway-system  # grab the LoadBalancer IP
+kubectl get pods -n ego                       # ego is up
+kubectl get pods -n xray                      # x-ray is up
+kubectl get svc -n agentgateway-system        # grab the LoadBalancer IP
 ```
 
-Point your AI app at the gateway IP on port 80.
+Point your AI app at the gateway IP on port 80: it routes to the kagent UI.
+
+### Reaching the UIs
+
+Only the kagent UI is behind the gateway. The others are reached with `kubectl port-forward`:
+
+| What | Command | Then open |
+|---|---|---|
+| kagent UI | `kubectl -n kagent port-forward svc/kagent-ui 8082:8080` | http://localhost:8082 |
+| kagent API (gRPC) | `kubectl -n kagent port-forward svc/kagent-controller 8083:8083` | `localhost:8083` |
+| ego | `kubectl -n ego port-forward svc/ego 8001:8001` | http://localhost:8001 |
+| x-ray (UI and MCP) | `kubectl -n xray port-forward svc/xray 8080:80 8083:8083` | http://localhost:8080, MCP at `localhost:8083` |
+
+ego and x-ray are trial installs: sign-in is off, so everyone who can reach them is an admin. Do not expose them beyond a port-forward.
+
+### Tokens and the model key
+
+`make run` creates the tokens; nothing secret is in this repository.
+
+```bash
+# ego: bearer token for OTLP pushes to ego.ego.svc:4318 (HTTP) or :4317 (gRPC)
+kubectl -n ego get secret ego-otlp-token -o jsonpath='{.data.OTLP_TOKEN}' | base64 -d
+# x-ray: bearer token for MCP (Authorization: Bearer <token>)
+kubectl -n xray get secret xray-mcp-token -o jsonpath='{.data.token}' | base64 -d
+```
+
+Without `OPENAI_API_KEY` the default agents start with a placeholder key and cannot answer. To set it later:
+
+```bash
+export OPENAI_API_KEY=...
+make seed                                   # replaces the kagent-openai Secret; existing pools, passwords and tokens are kept
+kubectl -n kagent rollout restart deploy    # pods read the key when they start
+```
+
+`make seed` is safe to run again: CA pools, database passwords and tokens that exist are never regenerated, because the database volume and the issued identities depend on them.
 
 ## How it works
 
@@ -47,9 +82,14 @@ make run  →  scripts/setup.sh
       → ResourceSet                creates OCIRepository + 2 Kustomizations
           → releases/crds/    gateway-api-crds, agentgateway-crds, substrate-crds, kagent-crds
           → releases/         agentgateway (Gateway + GatewayClass)
+                              kind-nodes (proxy ARP/NDP on every node)
                               substrate (podcert, PostgreSQL, atelet, control plane)
                               kagent (agent runtime + HTTPRoute)
+                              ego, xray
+  → scripts/seed.sh            CA/JWT pools, database passwords, tokens, model key (Secrets)
 ```
+
+`seed.sh` runs right after `tofu apply`. The releases need its Secrets: a pod that starts before they exist waits, and Flux keeps retrying.
 
 Everything after the cluster is **gitless GitOps via OCI**: no Git polling, no deploy keys. CI publishes `releases/` as an OCI artifact on every version tag. The cluster reconciles from that artifact automatically.
 
@@ -61,6 +101,20 @@ make push   # bumps patch version, tags, pushes → CI publishes OCI artifact �
 
 > **Note:** RSIP tag sorting is lexicographic. If the patch version would exceed 9, bump the minor instead: `git tag vX.Y+1.0`.
 
+> **Note:** `main`'s RSIP filter is pinned to its own last release (`releases_filter` in `bootstrap/variables.tf`, default `^0\.6\.5$`). A new `main` release is not followed until that filter is widened or moved to the new version.
+
+### Testing a branch (for example in a Codespace)
+
+A `v*` tag cut on a branch other than `main` is published to its own artifact repository, `releases-<branch>` (see `.github/workflows/flux-push.yaml`), so it never reaches clusters built from `main`. To bring a cluster up from it:
+
+```bash
+git tag v1.0.0 && git push origin <branch> v1.0.0     # CI publishes oci://ghcr.io/<owner>/abox/releases-<branch>:1.0.0
+TF_VAR_releases_artifact=releases-<branch> \
+TF_VAR_releases_filter='^\d+\.\d+\.\d+$' make run
+```
+
+In a GitHub Codespace use at least the 4-core / 16 GB machine. If image pulls time out, run `make fix-egress` (nested Docker on Codespaces can drop egress from the kind network).
+
 ## Directory layout
 
 | Path | Purpose |
@@ -68,16 +122,19 @@ make push   # bumps patch version, tags, pushes → CI publishes OCI artifact �
 | `bootstrap/` | OpenTofu: KinD + Flux bootstrap (operator, instance, RSIP, ResourceSet) |
 | `bootstrap/flux-instance.yaml` | `FluxInstance` applied by the bootstrap Job |
 | `releases/crds/` | CRD HelmReleases: gateway-api, agentgateway, substrate, kagent |
-| `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords and model key as Secrets (`make seed`) |
-| `releases/` | App HelmReleases + Gateway + HTTPRoutes |
+| `releases/` | App HelmReleases (agentgateway, substrate, kagent, ego, xray) + Gateway + HTTPRoute + the kind node DaemonSet |
 | `scripts/setup.sh` | Full setup script (`make run`) |
+| `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords, ego and x-ray tokens and the model key as Secrets (`make seed`) |
+| `scripts/fix-egress.sh` | Repairs nested-Docker egress on Codespaces (`make fix-egress`) |
 | `.github/workflows/flux-push.yaml` | CI: publish `releases/` as OCI artifact on `v*` tags |
 
 ## Adding components
 
-1. Put CRD charts in `releases/crds/` as HelmReleases.
+1. Put CRD charts in `releases/crds/` as HelmReleases (a chart that ships its own CRDs, like x-ray, needs no entry there).
 2. Put app charts in `releases/` as HelmReleases.
 3. Run `make push` — the cluster reconciles automatically.
+
+A chart that needs a Secret nobody should commit gets it from `scripts/seed.sh`.
 
 The CRD kustomization runs first (`wait: true`), apps run after (`dependsOn: releases-crds`). This ordering is enforced by Flux and must be preserved.
 
