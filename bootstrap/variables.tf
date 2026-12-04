@@ -18,7 +18,11 @@ variable "releases_artifact" {
   # any branch would win and a cluster bootstrapped from main would get that
   # branch's bundle. .github/workflows/flux-push.yaml derives the name per
   # branch; a feature branch sets this to match.
-  default = "releases"
+  #
+  # THIS BRANCH (kagent-1.0) follows its own stream so that a plain `make run`
+  # installs its bundle. When it is merged to main, set this back to
+  # "releases" and pin releases_filter to main's first release of this content.
+  default = "releases-kagent-1-0"
 }
 
 variable "releases_version" {
@@ -48,5 +52,8 @@ variable "kind_node_image" {
 variable "releases_filter" {
   description = "Regex of the releases artifact tags the cluster may follow (limit 1, newest wins). Main is pinned to its own last release; a feature branch has its own artifact repository (see releases_artifact) and sets this to ^\\d+\\.\\d+\\.\\d+$."
   type        = string
-  default     = "^0\\.6\\.5$"
+  # THIS BRANCH: its own artifact repository holds only its own releases, so any
+  # clean semver tag is fine. On main this was pinned to "^0\\.6\\.5$" because
+  # the shared "releases" repository also holds tags cut from other branches.
+  default = "^\\d+\\.\\d+\\.\\d+$"
 }
