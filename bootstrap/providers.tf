@@ -5,8 +5,11 @@ terraform {
 
   required_providers {
     kind = {
-      source  = "tehcyx/kind"
-      version = ">= 0.8"
+      source = "tehcyx/kind"
+      # The provider embeds kind. 0.11 embeds v0.31, which cannot start the
+      # Kubernetes 1.37 node image Agent Substrate needs (kubeadm init fails);
+      # 0.13 embeds v0.33.
+      version = ">= 0.13"
     }
     helm = {
       source  = "hashicorp/helm"

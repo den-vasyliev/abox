@@ -17,12 +17,12 @@ abox is a **local AI infrastructure sandbox**. A single `make run` provisions a 
 | Cluster | KinD, node image Kubernetes 1.37 (Agent Substrate needs `PodCertificateRequest` and `ClusterTrustBundle`, GA in 1.37) | latest |
 | GitOps operator | Flux CD (Flux Operator + FluxInstance) | 2.x |
 | Infrastructure as code | OpenTofu | latest |
-| AI gateway | agentgateway | v2.2.1 |
+| AI gateway | agentgateway (project's own chart stream, cr.agentgateway.dev) | 1.8.1 |
 | Agent runtime | kagent (runs every agent on Agent Substrate) | 1.0.1 |
 | Agent sandbox runtime | Agent Substrate (gVisor sandboxes, snapshots idle agents) | 1.0.1 |
 | Gateway API | gateway-api (experimental channel) | v1.6.2 |
-| Vector database | qdrant | 1.19.1 |
-| LLM observability | Arize Phoenix | 12.0.10 |
+| Agent evaluation | ego (chart `oci://ghcr.io/triageagent-dev/charts/ego`) | 0.8.3 |
+| Agent memory | x-ray (chart `oci://ghcr.io/triageagent-dev/charts/xray`) | 2.12.0 |
 | OCI artifact store | GHCR | — |
 | CI | GitHub Actions | — |
 
@@ -83,6 +83,8 @@ releases/
   kind-nodes.yaml    DaemonSet: proxy ARP/NDP on each kind node (Substrate needs it)
   substrate.yaml     Substrate: podcert controller, dev PostgreSQL, atelet, substrate
   kagent.yaml        kagent HelmRelease + HTTPRoute + ReferenceGrant
+  ego.yaml           ego (agent evaluation) + the HelmRepository for the project's charts
+  xray.yaml          x-ray (agent memory)
   kustomization.yaml
 scripts/
   setup.sh           Called by make run
@@ -102,6 +104,8 @@ scripts/
 | kagent-postgresql | `kagent` | Development PostgreSQL shared by kagent and Substrate (one database, one schema each) |
 | kagent | `kagent` | AI agent runtime; gRPC API on `:8083` (not routed through the gateway), UI on `:8080`; `kagent-default` WorkerPool and Harnesses |
 | HTTPRoute `kagent` | `kagent` | Routes `/` → kagent UI |
+| ego | `ego` | Evaluates agents from OTLP traces; UI on `:8001` (port-forward), OTLP on `:4317`/`:4318` with a bearer token |
+| x-ray | `xray` | Agent memory (MemoryCell CRDs); UI on `:80`, MCP on `:8083` with a bearer token (port-forward) |
 | ReferenceGrant `kagent` | `kagent` | Allows the HTTPRoute to reference the gateway in a different namespace |
 
 ---
@@ -149,7 +153,7 @@ scripts/
 
 **kagent's `+` build metadata** — Flux appends the artifact digest to the chart version (`1.0.1+<digest>`), and kagent's chart (no `appVersion`) copies it into `app.kubernetes.io/version` and into the controller and UI image tags, which Kubernetes and the image reference reject. `releases/kagent.yaml` therefore sets the image tags explicitly and rewrites the label with a post-renderer. Verified for 1.0.1 with `helm template` on a chart whose version carries a `+`. Re-check on every bump; keep both fixes until the chart sets `appVersion`.
 
-**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
+**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords, the ego and x-ray bearer tokens and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
 
 **kind specifics for Agent Substrate** — Kubernetes 1.37 node image (no feature gates needed from 1.37), kind's default kube-proxy mode, parallel image pulls in the kubelet, and proxy ARP/NDP on every node (`releases/kind-nodes.yaml`, a DaemonSet because node sysctls reset when a node restarts). Taken from Agent Substrate's own `hack/create-kind-cluster.sh`.
 

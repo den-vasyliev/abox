@@ -30,7 +30,7 @@ variable "releases_version" {
 variable "flux_operator_version" {
   description = "flux-operator Helm chart version. Unset in the module defaults, which floats to latest."
   type        = string
-  default     = "0.59.0"
+  default     = "0.64.0"
 }
 
 variable "bootstrap_revision" {

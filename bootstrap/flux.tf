@@ -7,7 +7,7 @@
 # left alone on subsequent applies, so Terraform never fights reconciliation.
 module "flux_operator" {
   source  = "controlplaneio-fluxcd/flux-operator-bootstrap/kubernetes"
-  version = "0.8.0"
+  version = "0.10.0"
 
   depends_on = [kind_cluster.this]
 

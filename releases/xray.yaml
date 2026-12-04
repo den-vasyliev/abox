@@ -1,0 +1,48 @@
+# x-ray: typed agent memory with recall (MemoryCell CRDs, hybrid search, MCP,
+# voice) and a local embedding sidecar. The "first look" install of its
+# README: sign-in off (--dev), MCP behind a bearer token.
+#
+# Reach the UI and the MCP server with:
+#   kubectl -n xray port-forward svc/xray 8080:80 8083:8083
+# UI http://localhost:8080; MCP http://localhost:8083/mcp with
+#   Authorization: Bearer <token>
+# `make seed` creates the token Secret xray-mcp-token; read it with
+#   kubectl -n xray get secret xray-mcp-token -o jsonpath='{.data.token}' | base64 -d
+#
+# dev=true turns sign-in off and accepts any origin: for a trial only, never
+# reachable from a network. For real use see the chart README (GitHub sign-in,
+# --public-url, an HTTPRoute).
+#
+# The chart installs the MemoryCell CRD from its own crds directory, so it is
+# not in releases/crds/. x-ray needs a namespace of its own: the server reads
+# Secrets in its namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: xray
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: xray
+  namespace: xray
+spec:
+  interval: 1h
+  releaseName: xray
+  chart:
+    spec:
+      chart: xray
+      version: "2.12.0"
+      sourceRef:
+        kind: HelmRepository
+        name: triageagent
+        namespace: flux-system
+  install:
+    createNamespace: true
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+  values:
+    dev: true

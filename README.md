@@ -2,18 +2,18 @@
 
 > One command. Full AI infrastructure.
 
-`make run` gives you a local Kubernetes cluster with everything an AI project needs: an AI-aware API gateway, an agent runtime, observability, distributed tracing, and an eval harness — ready to use.
+`make run` gives you a local Kubernetes cluster with everything an AI project needs: an AI-aware API gateway, a sandboxed agent runtime, agent evaluation, and agent memory — ready to use.
 
 ## What's included
 
 | Component | Role |
 |---|---|
-| **agentgateway v2.2.1** | AI-aware API gateway (Gateway API–native, MCP-aware) |
+| **agentgateway 1.8.1** | AI-aware API gateway (Gateway API–native, MCP-aware) |
 | **kagent 1.0.1** | Kubernetes-native AI agent framework; every agent runs on Agent Substrate |
 | **Agent Substrate 1.0.1** | Sandboxed (gVisor) runtime that snapshots idle agents; PostgreSQL, object store and certificate controller included |
-| **Qdrant 1.19.1** | Vector database for retrieval |
-| **Arize Phoenix 12.0.10** | LLM observability — tracing, evals, prompt playground |
-| **Flux CD 2.x** | GitOps/GitLessOps operator — keeps the cluster in sync with OCI artifacts |
+| **ego 0.8.3** | Evaluates agents from their OpenTelemetry traces (trial install: sign-in off, OTLP bearer token) |
+| **x-ray 2.12.0** | Typed agent memory with recall: MemoryCell CRDs, search, MCP (trial install: sign-in off, MCP bearer token) |
+| **Flux CD 2.x** (Flux Operator 0.64) | GitOps/GitLessOps operator — keeps the cluster in sync with OCI artifacts |
 | **KinD** | Local Kubernetes 1.37 (1 control-plane + 2 workers). Any Kubernetes 1.37+ works |
 | **cloud-provider-kind** | LoadBalancer support so gateway gets a real IP for local development |
 
@@ -29,6 +29,7 @@ That's it. Installs OpenTofu and k9s, provisions the cluster, bootstraps Flux, a
 ```bash
 kubectl get gateway,httproute -A        # gateway is up
 kubectl get pods -n ate-system          # Agent Substrate is up
+kubectl get pods -n ego -n xray         # ego and x-ray are up (UIs: kubectl -n ego port-forward svc/ego 8001:8001, kubectl -n xray port-forward svc/xray 8080:80)
 kubectl get workerpools,harnesses -n kagent   # agent runtime is up
 kubectl get svc -n agentgateway-system  # grab the LoadBalancer IP
 ```

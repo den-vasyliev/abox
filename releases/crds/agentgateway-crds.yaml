@@ -10,9 +10,14 @@ metadata:
   namespace: flux-system
 spec:
   interval: 1h
-  url: oci://ghcr.io/kgateway-dev/charts/agentgateway-crds
+  # The agentgateway project's own chart stream, not kgateway-dev's. The
+  # kgateway-dev v2.2.x CRDs (2.2.1 through 2.3.0-beta.1, all checked) are
+  # rejected by Kubernetes 1.37, which Agent Substrate needs: the CEL rules of
+  # AgentgatewayPolicy exceed the cost budget (16x). 1.8.1, the latest at the
+  # time of writing, is accepted (server-side dry-run on a 1.37 cluster).
+  url: oci://cr.agentgateway.dev/charts/agentgateway-crds
   ref:
-    tag: "v2.2.1"
+    tag: "1.8.1"
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

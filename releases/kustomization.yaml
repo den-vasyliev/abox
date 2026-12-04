@@ -3,9 +3,8 @@ kind: Kustomization
 
 resources:
   - agentgateway.yaml
-  - agentregistry.yaml
   - kind-nodes.yaml
   - substrate.yaml
   - kagent.yaml
-  - phoenix.yaml
-  - qdrant.yaml
+  - ego.yaml
+  - xray.yaml

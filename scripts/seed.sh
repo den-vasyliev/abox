@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create the Secrets the kagent 1.0 / Agent Substrate releases need and Git must
 # not hold: the CA and JWT pools Substrate signs identities with, the database
-# passwords, and the model API key.
+# passwords, the ego and x-ray tokens, and the model API key.
 #
 # Safe to run again: pools and passwords that exist are left alone (a pool or a
 # password that changed would no longer match the identities and the database
@@ -52,6 +52,8 @@ ns() { kubectl create namespace "$1" --dry-run=client -o yaml | kubectl apply -f
 ns podcertificate-controller-system
 ns ate-system
 ns kagent
+ns ego
+ns xray
 
 # CA pools that sign service DNS, database login and pod identity certificates.
 for pool in service-dns-ca-pool postgres-ca-pool pod-identity-ca-pool; do
@@ -132,6 +134,24 @@ conn kagent    kagent-postgres-readwrite    readWriteConnectionString kagent_rea
 conn ate-system substrate-postgres-owner     ownerConnectionString     substrate_owner_user       SUBSTRATE_OWNER_PASSWORD
 conn ate-system substrate-postgres-readwrite readWriteConnectionString substrate_readwrite_user   SUBSTRATE_READWRITE_PASSWORD
 log "connection secrets written"
+
+# ego's OTLP bearer token and x-ray's MCP bearer token: made once, never
+# replaced (clients hold them). Read them with the commands in
+# releases/ego.yaml and releases/xray.yaml.
+if have ego ego-otlp-token; then
+  log "ego-otlp-token exists"
+else
+  openssl rand -hex 32 | tr -d '\n' > "$tmp/otlp"
+  kubectl -n ego create secret generic ego-otlp-token --from-file=OTLP_TOKEN="$tmp/otlp"
+  log "made ego-otlp-token"
+fi
+if have xray xray-mcp-token; then
+  log "xray-mcp-token exists"
+else
+  openssl rand -hex 24 | tr -d '\n' > "$tmp/mcp"
+  kubectl -n xray create secret generic xray-mcp-token --from-file=token="$tmp/mcp"
+  log "made xray-mcp-token"
+fi
 
 # The model key the default agents use.
 if [ -n "${OPENAI_API_KEY:-}" ]; then

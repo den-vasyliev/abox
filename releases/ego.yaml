@@ -1,0 +1,64 @@
+# ego: scores agents from their OpenTelemetry traces (evaluations, findings,
+# the ego MCP tools). The trial install of its README: sign-in off, Vertex AI
+# judges off, OTLP pushes need a bearer token.
+#
+# Reach the UI with: kubectl -n ego port-forward svc/ego 8001:8001
+# Send traces to ego.ego.svc:4318 (OTLP/HTTP) or :4317 (gRPC) with the header
+#   Authorization=Bearer <OTLP_TOKEN>
+# `make seed` creates the token Secret ego-otlp-token; read it with
+#   kubectl -n ego get secret ego-otlp-token -o jsonpath='{.data.OTLP_TOKEN}' | base64 -d
+#
+# auth.enabled=false serves every caller as admin: fine behind a port-forward
+# on a local cluster, not for anything reachable from a network.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ego
+---
+# One HelmRepository for the project's charts (ego, xray). Not an OCIRepository
+# with a chartRef: helm-controller then names the chart version "X.Y.Z+<digest>"
+# and the chart writes it into its helm.sh/chart label unchanged, which
+# Kubernetes rejects ("+" is not a label character). The repository path keeps
+# the plain version.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: triageagent
+  namespace: flux-system
+spec:
+  type: oci
+  interval: 1h
+  url: oci://ghcr.io/triageagent-dev/charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: ego
+  namespace: ego
+spec:
+  interval: 1h
+  releaseName: ego
+  chart:
+    spec:
+      chart: ego
+      version: "0.8.3"
+      sourceRef:
+        kind: HelmRepository
+        name: triageagent
+        namespace: flux-system
+  install:
+    createNamespace: true
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+  values:
+    auth:
+      enabled: false
+    vertex:
+      enabled: false
+    otlpAuth:
+      enabled: true
+      secret: ego-otlp-token
+      key: OTLP_TOKEN
