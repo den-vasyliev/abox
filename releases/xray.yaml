@@ -68,11 +68,55 @@ spec:
       - -store=cells
       - -require-token
       - -embedding-endpoint=http://localhost:8090
-      - -embedding-model=nomic
+      # The name of the GGUF the sidecar below serves. The server checks only dims and
+      # the two input caps of a map, not this name, so keep it exact by hand.
+      - -embedding-model=nomic-embed-text-v2-moe
       - -embedding-dims=256
       - -embedding-max-input-chars=8192
+      # nomic-embed-text-v2-moe reads 512 tokens; llama.cpp never truncates an
+      # embedding input, so the server cuts it (via the sidecar's /tokenize).
+      # Maps must be built with the same value.
+      - -embedding-max-input-tokens=512
       - -route-fanout=3
       - -log-level=info
+    # Embedder: nomic-embed-text-v2-moe Q8_0 (multilingual, Matryoshka 768 -> 256,
+    # 512-token window) instead of the chart's nomic-embed-text v1.5. llama.cpp b9438
+    # plus the GGUF baked in, HF nomic-ai/nomic-embed-text-v2-moe-GGUF@ffbcf4c9,
+    # sha256 06e7a7e594a26985523c18383aba4aad39fe6e14f08ffc6ab5b554e1ccdc3cff.
+    # 8 slots x 512 tokens; ubatch 512 holds one whole input.
+    embedding:
+      sidecar:
+        # linux/amd64 image: FROM ghcr.io/ggml-org/llama.cpp@sha256:9649e4aa... (b9438)
+        # + COPY model.gguf /models/model.gguf (the GGUF above); public package.
+        image: ghcr.io/solaris24251/nomic-embed-v2-moe:b9438-q8_0
+        args:
+          - --host
+          - 0.0.0.0
+          - --port
+          - "8090"
+          - --embeddings
+          - --ctx-size
+          - "4096"
+          - --batch-size
+          - "512"
+          - --ubatch-size
+          - "512"
+          - --model
+          - /models/model.gguf
+          - --parallel
+          - "8"
+          - --threads
+          - "4"
+          - --threads-batch
+          - "4"
+        # The GGUF is 512 MB (v1.5: 146 MB).
+        resources:
+          requests:
+            cpu: 100m
+            memory: 768Mi
+          limits:
+            cpu: "4"
+            memory: 1536Mi
     strategy:
       type: Recreate
     service:
