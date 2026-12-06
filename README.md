@@ -132,7 +132,51 @@ In a GitHub Codespace use at least the 4-core / 16 GB machine. If image pulls ti
 | `scripts/setup.sh` | Full setup script (`make run`) |
 | `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords, the ego token and the model key as Secrets (`make seed`) |
 | `scripts/fix-egress.sh` | Repairs nested-Docker egress on Codespaces (`make fix-egress`) |
+| `alwayson/` | The alwayson agent as a Deployment or an Agent Substrate actor (`make alwayson`, `make alwayson-actor`); not reconciled by Flux |
 | `.github/workflows/flux-push.yaml` | CI: publish `releases/` as OCI artifact on `v*` tags |
+
+## alwayson
+
+[alwayson](https://github.com/triageagent-dev/alwayson) watches the cluster's Warning Events, keeps issues in
+x-ray memory and serves a UI and an MCP server on port 8090. It is not part of the Flux releases: it needs an
+image built from its source and its keys first.
+
+**Image.** `alwayson/image` holds alwayson and the two MCP servers it starts over stdio, as on a laptop:
+- `--mcp-server=k8s=cmd:kubernetes-mcp-server` (v0.1.3, `read_only = true`);
+- `--mcp-server=gh=cmd:github-mcp-server stdio --read-only` (v2.3.0).
+
+x-ray is `http://xray.xray.svc.cluster.local/mcp/t/alwayson`. alwayson and kubernetes-mcp-server read the
+cluster with the built-in `view` role (no Secrets) plus Events, nodes, namespaces and metrics.
+
+**Keys.** `make seed` creates three Secrets in namespace `alwayson` from `GEMINI_API_KEY`, `MCP_XRAY_TOKEN` (an
+x-ray agent token for tenant `alwayson`) and `GITHUB_PERSONAL_ACCESS_TOKEN`. Each variable that is unset gets a
+placeholder.
+
+```bash
+make alwayson         # Deployment in namespace alwayson
+make alwayson-actor   # Agent Substrate actor alwayson/alwayson
+kubectl -n alwayson port-forward svc/alwayson 8090    # UI of the Deployment
+kubectl ate logs actor alwayson -a alwayson           # logs of the actor
+```
+
+Both build the image (`ALWAYSON_SRC=../alwayson` builds from a local checkout) and load it into kind.
+
+**The actor** (`alwayson/substrate`):
+- **Placement.** It runs on its own WorkerPool, `alwayson-actors`. A worker runs one actor at a time, and this
+  actor never suspends, so it must not take kagent's single worker.
+- **Lifecycle.** Substrate 1.0.1 does not suspend an idle actor, so the Event watch keeps running. After a
+  suspend or an eviction, the next resume starts a fresh process.
+- **Image.** atelet pulls actor images itself, by digest. `deploy.sh` pushes to the `kind-registry` container
+  (`localhost:5001`), and `releases/substrate.yaml` makes atelet rewrite `localhost:*` to `kind-registry:5000`.
+- **Kubernetes API.** An actor has no ServiceAccount mount, and the egress gateway trusts only public roots. So
+  the egress policy passes TLS to `kubernetes.default.svc.cluster.local:443` through. The template carries the
+  token of ServiceAccount `alwayson/alwayson-actor` (read-only) and the cluster CA as literal env vars, stored
+  in Substrate's database, and the entrypoint writes a kubeconfig from them.
+- **Keys.** The actor holds only the placeholder `replaced-by-egress`. The egress policy puts the Secrets into
+  `x-goog-api-key` (Gemini) and `Authorization: Bearer` (x-ray, `api.github.com`, `raw.githubusercontent.com`).
+  `releases/substrate.yaml` grants atespace `alwayson` the Secrets of namespace `alwayson`.
+- **Redeploy.** Templates are immutable, so `deploy.sh` replaces the actor on each run. Its UI is reachable
+  only through `atenet-router`, and only for SPIFFE IDs in `atenetRouter.ingressAllowedSPIFFEIDs`.
 
 ## Adding components
 

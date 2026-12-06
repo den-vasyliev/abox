@@ -1,0 +1,2 @@
+# kubernetes-mcp-server: only tools annotated readOnlyHint=true.
+read_only = true

@@ -86,6 +86,10 @@ releases/
   ego.yaml           ego (agent evaluation) + the HelmRepository for the project's charts
   xray.yaml          x-ray (agent memory)
   kustomization.yaml
+alwayson/            alwayson agent, not reconciled by Flux (make alwayson, make alwayson-actor)
+  image/             Dockerfile: alwayson + github-mcp-server + kubernetes-mcp-server
+  standalone/        Deployment, Service, read-only RBAC (kustomize)
+  substrate/         ActorTemplate, egress policy, WorkerPool, RBAC, deploy.sh
 scripts/
   setup.sh           Called by make run
   seed.sh            Called by setup.sh and make seed: CA/JWT pools, DB passwords, model key
@@ -154,7 +158,7 @@ scripts/
 
 **kagent's `+` build metadata** — Flux appends the artifact digest to the chart version (`1.0.1+<digest>`), and kagent's chart (no `appVersion`) copies it into `app.kubernetes.io/version` and into the controller and UI image tags, which Kubernetes and the image reference reject. `releases/kagent.yaml` therefore sets the image tags explicitly and rewrites the label with a post-renderer. Verified for 1.0.1 with `helm template` on a chart whose version carries a `+`. Re-check on every bump; keep both fixes until the chart sets `appVersion`.
 
-**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords, the ego bearer token and the model key (`OPENAI_API_KEY`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
+**Secrets are not in Git** — `scripts/seed.sh` (run by `make run`, or `make seed`) creates the Substrate CA/JWT pools, the database passwords, the ego bearer token, the model key (`OPENAI_API_KEY`) and alwayson's keys (`GEMINI_API_KEY`, `MCP_XRAY_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`). The pods wait for them and Flux retries. The database volume is initialised with those passwords on first start, so do not regenerate them for an existing cluster.
 
 **agentgateway comes from the project's own chart stream** — `cr.agentgateway.dev`, not `ghcr.io/kgateway-dev`. Kubernetes 1.37 rejects every kgateway-dev CRD version checked (2.2.1 to 2.3.0-beta.1): the CEL rules of `AgentgatewayPolicy` exceed the cost budget by 16x. 1.8.1 is accepted (server-side dry-run on a 1.37 API server).
 

@@ -1,0 +1,79 @@
+# Secrets (make seed; placeholders until the variables are set):
+#   alwayson-gemini  key GEMINI_API_KEY                -> Gemini Developer API key
+#   alwayson-xray    key MCP_XRAY_TOKEN                -> x-ray agent token for tenant "alwayson"
+#   alwayson-github  key GITHUB_PERSONAL_ACCESS_TOKEN  -> GitHub token for github-mcp-server
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alwayson
+  labels:
+    app.kubernetes.io/name: alwayson
+spec:
+  replicas: 1 # issues and the event buffer are in memory: run one replica
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alwayson
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alwayson
+    spec:
+      serviceAccountName: alwayson
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: alwayson
+          image: alwayson-incluster
+          imagePullPolicy: IfNotPresent
+          args:
+            - --log-format=json
+            - --gemini
+            - --gemini-auth=apikey
+            - --workspace=abox
+            - --mcp-listen=:8090
+            - --mcp-server=xray=http://xray.xray.svc.cluster.local/mcp/t/alwayson
+            - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
+            - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
+            - --xray-map=trial-triage-services
+          envFrom:
+            - secretRef:
+                name: alwayson-gemini
+            - secretRef:
+                name: alwayson-xray
+            - secretRef:
+                name: alwayson-github
+          ports:
+            - name: http
+              containerPort: 8090
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

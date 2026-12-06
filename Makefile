@@ -8,6 +8,9 @@ help:
 	@echo "  apply      - Apply OpenTofu configuration"
 	@echo "  seed       - Create the kagent/Substrate Secrets (CA pools, DB passwords, OPENAI_API_KEY)"
 	@echo "  fix-egress - Repair nested-Docker egress (Codespaces) and verify nodes"
+	@echo "  alwayson-image - Build the alwayson image and load it into kind"
+	@echo "  alwayson       - Run alwayson as a Deployment (alwayson/standalone)"
+	@echo "  alwayson-actor - Run alwayson as an Agent Substrate actor (alwayson/substrate)"
 
 run:
 	@bash scripts/setup.sh
@@ -26,6 +29,23 @@ seed:
 fix-egress:
 	@bash scripts/fix-egress.sh
 	@bash scripts/fix-egress.sh verify abox
+
+# alwayson: source from the public repository unless ALWAYSON_SRC names a
+# checkout (ALWAYSON_SRC=../alwayson) or a git ref (repo.git\#branch).
+CLUSTER      ?= abox
+ALWAYSON_SRC ?= https://github.com/triageagent-dev/alwayson.git
+
+alwayson-image:
+	@docker build --build-context alwayson=$(ALWAYSON_SRC) -t alwayson-incluster:dev alwayson/image
+	@kind load docker-image alwayson-incluster:dev --name $(CLUSTER)
+
+alwayson: alwayson-image
+	@kubectl apply -k alwayson/standalone
+	@kubectl -n alwayson rollout restart deploy/alwayson
+	@kubectl -n alwayson rollout status deploy/alwayson --timeout=3m
+
+alwayson-actor: alwayson-image
+	@bash alwayson/substrate/deploy.sh
 
 tofu:
 	@cd bootstrap && tofu init
@@ -46,3 +66,5 @@ push:
 	@git tag $(NEW_TAG)
 	@git push origin main $(NEW_TAG)
 	@echo "Tagged and pushed $(NEW_TAG)"
+
+.PHONY: alwayson-image alwayson alwayson-actor

@@ -1,0 +1,71 @@
+# ActorTemplate (protojson) for alwayson. deploy.sh fills ${IMAGE},
+# ${KUBE_TOKEN} and ${KUBE_CA_DATA}; never commit the rendered file.
+# Nothing in Substrate 1.0.1 suspends an idle actor, so once resumed the
+# informer keeps running. A suspend (kubectl ate suspend, worker eviction)
+# stops it; the next resume starts the process fresh and it re-lists Events.
+# Golden snapshot off: an informer cache frozen into a golden image is stale.
+metadata:
+  atespace: alwayson
+  name: alwayson
+workerSelector:
+  matchLabels:
+    alwayson.triageagent.dev/worker-pool: alwayson-actors
+containers:
+- name: alwayson
+  image: ${IMAGE}
+  args:
+  - --log-format=json
+  - --gemini
+  - --gemini-auth=apikey
+  - --workspace=abox
+  - --mcp-listen=:8090
+  - --mcp-server=xray=http://xray.xray.svc.cluster.local/mcp/t/alwayson
+  - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
+  - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
+  - --xray-map=trial-triage-services
+  env:
+  # Placeholders: the egress policy replaces the headers they end up in
+  # (x-goog-api-key, Authorization) with the values of the Secrets.
+  # The KUBE_* pair is not a placeholder: see entrypoint.sh.
+  - name: GEMINI_API_KEY
+    value: replaced-by-egress
+  - name: MCP_XRAY_TOKEN
+    value: replaced-by-egress
+  - name: GITHUB_PERSONAL_ACCESS_TOKEN
+    value: replaced-by-egress
+  - name: KUBE_TOKEN
+    value: ${KUBE_TOKEN}
+  - name: KUBE_CA_DATA
+    value: ${KUBE_CA_DATA}
+  # The egress gateway re-signs HTTPS (Gemini) with its own CA.
+  - name: SSL_CERT_FILE
+    value: /run/ate/egress-trust-bundle/trust-bundle.pem
+  securityContext:
+    capabilities:
+      drop:
+      - ALL
+  volumeMounts:
+  - name: system-info
+    mountPath: /run/ate/egress-trust-bundle
+  wakeupProbe:
+    httpGet:
+      path: /
+      port: 8090
+    timeoutSeconds: 60
+resources:
+  limits:
+    cpuMillicores: 500
+    memoryBytes: 805306368
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_VOLUMES
+  goldenSnapshotConfig:
+    mode: GOLDEN_SNAPSHOT_MODE_DISABLED
+volumes:
+- name: system-info
+  systemInfo:
+    dataSources:
+    - trustBundle:
+        names:
+        - egress-mitm.ate.dev
+        - system-roots.ate.dev
+        path: trust-bundle.pem

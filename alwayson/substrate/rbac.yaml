@@ -1,0 +1,66 @@
+# Kubernetes identity of the actor: a ServiceAccount and a long-lived token
+# Secret (an actor cannot mount a projected token). deploy.sh copies the token
+# and the cluster CA into the ActorTemplate's env.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: alwayson
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alwayson-actor
+  namespace: alwayson
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alwayson-actor-token
+  namespace: alwayson
+  annotations:
+    kubernetes.io/service-account.name: alwayson-actor
+type: kubernetes.io/service-account-token
+---
+# Read-only access for alwayson (Events) and its kubernetes-mcp-server
+# (read_only = true): the built-in "view" role (no Secrets) plus the
+# cluster-scoped reads "view" lacks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alwayson-cluster-read
+rules:
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["nodes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alwayson-actor-cluster-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alwayson-cluster-read
+subjects:
+  - kind: ServiceAccount
+    name: alwayson-actor
+    namespace: alwayson
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alwayson-actor-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: alwayson-actor
+    namespace: alwayson

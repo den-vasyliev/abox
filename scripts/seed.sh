@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create the Secrets the kagent 1.0 / Agent Substrate releases need and Git must
 # not hold: the CA and JWT pools Substrate signs identities with, the database
-# passwords, the ego token, and the model API key.
+# passwords, the ego token, the model API key, and alwayson's keys.
 #
 # Safe to run again: pools and passwords that exist are left alone (a pool or a
 # password that changed would no longer match the identities and the database
@@ -16,6 +16,9 @@
 #   OPENAI_API_KEY  the model key; without it a placeholder is created so the
 #                   default agents start, and they cannot answer until it is set
 #   ATE_VERSION     kubectl-ate release (default v1.0.1)
+#   GEMINI_API_KEY, MCP_XRAY_TOKEN, GITHUB_PERSONAL_ACCESS_TOKEN
+#                   alwayson's Gemini key, x-ray agent token (tenant alwayson)
+#                   and GitHub token; each unset one gets a placeholder
 set -euo pipefail
 umask 077
 
@@ -53,6 +56,7 @@ ns podcertificate-controller-system
 ns ate-system
 ns kagent
 ns ego
+ns alwayson
 
 # CA pools that sign service DNS, database login and pod identity certificates.
 for pool in service-dns-ca-pool postgres-ca-pool pod-identity-ca-pool; do
@@ -157,5 +161,23 @@ elif ! have kagent kagent-openai; then
   log "WARNING: OPENAI_API_KEY is not set; kagent-openai holds a placeholder and agents cannot answer"
   log "         export OPENAI_API_KEY=... and run 'make seed' again"
 fi
+
+# alwayson (alwayson/): one Secret per key, read by the Deployment through
+# envFrom and by the actor's egress policy. Replaced when the variable is set.
+alwayson_secret() { # secret key
+  if [ -n "${!2:-}" ]; then
+    printf '%s' "${!2}" > "$tmp/v"
+    kubectl -n alwayson create secret generic "$1" --from-file="$2=$tmp/v" \
+      --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    log "$1 set from $2"
+  elif ! have alwayson "$1"; then
+    printf 'unset' > "$tmp/v"
+    kubectl -n alwayson create secret generic "$1" --from-file="$2=$tmp/v"
+    log "WARNING: $2 is not set; $1 holds a placeholder"
+  fi
+}
+alwayson_secret alwayson-gemini GEMINI_API_KEY
+alwayson_secret alwayson-xray   MCP_XRAY_TOKEN
+alwayson_secret alwayson-github GITHUB_PERSONAL_ACCESS_TOKEN
 
 log "done"

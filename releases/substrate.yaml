@@ -477,6 +477,13 @@ spec:
       region: us-east-1
       pathStyle: true
       credentialsSecret: kagent-rustfs-credentials
+    # Actor images are pulled by atelet itself, over plain HTTP only from
+    # localhost: localhost:* refs go to the kind-registry container on the kind
+    # network (alwayson/substrate/deploy.sh starts it), as Substrate's own kind
+    # setup does. No effect on images from other registries.
+    atelet:
+      extraArgs:
+        - --localhost-registry-replacement=kind-registry:5000
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
@@ -538,3 +545,7 @@ spec:
       namespacePolicies:
         - atespace: kagent
           allowedNamespaces: [kagent]
+        # The alwayson actor (alwayson/substrate): its egress policy injects
+        # the Secrets of namespace alwayson.
+        - atespace: alwayson
+          allowedNamespaces: [alwayson]
