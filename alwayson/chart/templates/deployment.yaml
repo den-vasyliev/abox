@@ -1,11 +1,8 @@
-# Secrets (make seed; placeholders until the variables are set):
-#   alwayson-gemini  key GEMINI_API_KEY                -> Gemini Developer API key
-#   alwayson-xray    key MCP_XRAY_TOKEN                -> x-ray agent token for tenant "alwayson"
-#   alwayson-github  key GITHUB_PERSONAL_ACCESS_TOKEN  -> GitHub token for github-mcp-server
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: alwayson
+  namespace: alwayson
   labels:
     app.kubernetes.io/name: alwayson
 spec:
@@ -29,18 +26,18 @@ spec:
           type: RuntimeDefault
       containers:
         - name: alwayson
-          image: alwayson-incluster
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
           imagePullPolicy: IfNotPresent
           args:
             - --log-format=json
             - --gemini
             - --gemini-auth=apikey
-            - --workspace=abox
+            - --workspace={{ .Values.workspace }}
             - --mcp-listen=:8090
-            - --mcp-server=xray=http://xray.xray.svc.cluster.local/mcp/t/alwayson
+            - --mcp-server=xray={{ .Values.pod.xrayURL }}
             - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
             - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
-            - --xray-map=trial-triage-services
+            - --xray-map={{ .Values.xrayMap }}
           envFrom:
             - secretRef:
                 name: alwayson-gemini

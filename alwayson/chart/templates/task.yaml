@@ -1,0 +1,114 @@
+{{- if .Values.task.enabled }}
+# An AX Task is not a Kubernetes object: this Job creates it in ax-server, and
+# replaces it on every upgrade.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: alwayson-task
+  namespace: alwayson
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: apply
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: AX_SERVER, value: "{{ .Values.task.axServer }}"}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              umask 077
+              token=$(cat /kube/token)
+              ca=$(base64 < /kube/ca.crt | tr -d '\n')
+              cat > /tmp/task.yaml <<Y
+              apiVersion: ax.io/v1alpha1
+              kind: Gateway
+              metadata: {name: {{ .Values.task.name }}, atespace: default}
+              spec:
+                egress:
+                - tlsPassthrough:
+                    hostnames: [kubernetes.default.svc.cluster.local]
+                    ports: {numbers: [443]}
+                - https:
+                    hostnames: [{{ .Values.task.xrayHost }}]
+                    effects:
+                      replaceHeaders:
+                      - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-ate-xray/MCP_XRAY_TOKEN"}
+                - https:
+                    hostnames: [generativelanguage.googleapis.com]
+                    effects:
+                      replaceHeaders:
+                      - {header: x-goog-api-key, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-gemini/GEMINI_API_KEY"}
+                - https:
+                    hostnames: [api.github.com, raw.githubusercontent.com]
+                    effects:
+                      replaceHeaders:
+                      - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-github/GITHUB_PERSONAL_ACCESS_TOKEN"}
+              ---
+              apiVersion: ax.io/v1alpha1
+              kind: Task
+              metadata: {name: {{ .Values.task.name }}, atespace: default}
+              spec:
+                profile:
+                  image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+                  resources: {limits: {cpu: "500m", memory: "768Mi"}}
+                gateway: {name: {{ .Values.task.name }}}
+                commands:
+                - /entrypoint.sh
+                - --log-format=json
+                - --gemini
+                - --gemini-auth=apikey
+                - --workspace={{ .Values.workspace }}
+                - --mcp-listen=:8090
+                - --mcp-server=xray={{ .Values.task.xrayURL }}
+                - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
+                - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
+                - --xray-map={{ .Values.xrayMap }}
+                env:
+                - {name: GEMINI_API_KEY, value: replaced-by-egress}
+                - {name: MCP_XRAY_TOKEN, value: replaced-by-egress}
+                - {name: GITHUB_PERSONAL_ACCESS_TOKEN, value: replaced-by-egress}
+                - {name: KUBE_TOKEN, value: "$token"}
+                - {name: KUBE_CA_DATA, value: "$ca"}
+                - {name: SSL_CERT_FILE, value: /run/ate/egress-trust-bundle/trust-bundle.pem}
+              Y
+              ax delete task {{ .Values.task.name }} >/dev/null 2>&1 || true
+              # a deleted task takes a moment to go away
+              for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                ax apply -f /tmp/task.yaml && break
+                sleep 10
+              done
+              for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                ax resume task {{ .Values.task.name }} && exit 0
+                sleep 10
+              done
+              exit 1
+          volumeMounts:
+            - {name: kube, mountPath: /kube, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: kube
+          secret:
+            secretName: alwayson-actor-token
+            defaultMode: 0440
+        - name: tmp
+          emptyDir: {}
+{{- end }}

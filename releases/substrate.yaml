@@ -477,13 +477,6 @@ spec:
       region: us-east-1
       pathStyle: true
       credentialsSecret: kagent-rustfs-credentials
-    # Actor images are pulled by atelet itself, over plain HTTP only from
-    # localhost: localhost:* refs go to the kind-registry container on the kind
-    # network (alwayson/substrate/deploy.sh starts it), as Substrate's own kind
-    # setup does. No effect on images from other registries.
-    atelet:
-      extraArgs:
-        - --localhost-registry-replacement=kind-registry:5000
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
@@ -520,6 +513,34 @@ spec:
   upgrade:
     remediation:
       retries: -1
+  # The egress gateway verifies HTTPS origins against public roots only. Give
+  # it a bundle that also holds this cluster's gateway CA (`make seed`), so it
+  # can call the gateway over HTTPS and add a credential.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: atenet-egress
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: atenet-egress
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: agentgateway
+                        volumeMounts:
+                          - name: ca-bundle
+                            mountPath: /etc/ssl/certs/ca-certificates.crt
+                            subPath: ca-certificates.crt
+                            readOnly: true
+                    volumes:
+                      - name: ca-bundle
+                        configMap:
+                          name: egress-ca-bundle
   values:
     atelet:
       enabled: false
@@ -549,10 +570,6 @@ spec:
       namespacePolicies:
         - atespace: kagent
           allowedNamespaces: [kagent]
-        # The alwayson actor (alwayson/substrate): its egress policy injects
-        # the Secrets of namespace alwayson.
-        - atespace: alwayson
-          allowedNamespaces: [alwayson]
         # AX tasks (atespace default) may be given only the Secrets of
         # ax-system that carry this label.
         - atespace: default

@@ -48,3 +48,15 @@ spec:
     allowedRoutes:
       namespaces:
         from: All
+  # TLS inside the cluster, for callers whose key the egress gateway adds: it
+  # does that only on HTTPS. The certificate is made by `make seed`.
+  - name: https
+    port: 443
+    protocol: HTTPS
+    tls:
+      mode: Terminate
+      certificateRefs:
+        - name: agentgateway-https
+    allowedRoutes:
+      namespaces:
+        from: All

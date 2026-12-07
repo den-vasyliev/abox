@@ -159,6 +159,30 @@ else
   log "made ax-postgres"
 fi
 
+# TLS for the gateway inside the cluster, and the egress gateway's bundle that
+# trusts it (releases/agentgateway.yaml, releases/substrate.yaml). Made once.
+ns agentgateway-system
+if have agentgateway-system agentgateway-https && kubectl -n ate-system get configmap egress-ca-bundle >/dev/null 2>&1; then
+  log "agentgateway-https exists"
+else
+  host=agentgateway-external.agentgateway-system.svc.cluster.local
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=abox gateway CA" \
+    -keyout "$tmp/ca.key" -out "$tmp/gw-ca.crt" 2>/dev/null
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=abox gateway" \
+    -keyout "$tmp/gw.key" -out "$tmp/gw.csr" 2>/dev/null
+  printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$host" > "$tmp/ext"
+  openssl x509 -req -in "$tmp/gw.csr" -CA "$tmp/gw-ca.crt" -CAkey "$tmp/ca.key" -CAcreateserial -days 825 \
+    -extfile "$tmp/ext" -out "$tmp/gw.crt" 2>/dev/null
+  kubectl -n agentgateway-system create secret tls agentgateway-https --cert="$tmp/gw.crt" --key="$tmp/gw.key" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  roots=/etc/ssl/certs/ca-certificates.crt
+  [ -r "$roots" ] || roots=/etc/ssl/cert.pem
+  cat "$roots" "$tmp/gw-ca.crt" > "$tmp/ca-certificates.crt"
+  kubectl -n ate-system create configmap egress-ca-bundle --from-file=ca-certificates.crt="$tmp/ca-certificates.crt" \
+    --dry-run=client -o yaml | kubectl apply --server-side -f - >/dev/null
+  log "made the gateway certificate and egress-ca-bundle"
+fi
+
 # The model key the default agents use.
 if [ -n "${OPENAI_API_KEY:-}" ]; then
   printf '%s' "$OPENAI_API_KEY" > "$tmp/openai"
@@ -189,5 +213,18 @@ alwayson_secret() { # secret key
 alwayson_secret alwayson-gemini GEMINI_API_KEY
 alwayson_secret alwayson-xray   MCP_XRAY_TOKEN
 alwayson_secret alwayson-github GITHUB_PERSONAL_ACCESS_TOKEN
+
+# The keys the egress gateway adds for the alwayson AX Task: copies in
+# ax-system, labelled so Substrate may hand them out.
+for s in alwayson-gemini alwayson-github; do
+  kubectl -n alwayson get secret "$s" -o json \
+    | jq '{apiVersion, kind, type, data, metadata: {name: .metadata.name, namespace: "ax-system", labels: {"ax.io/credential": "true"}}}' \
+    | kubectl apply -f - >/dev/null
+done
+if ! have ax-system alwayson-ate-xray; then
+  printf 'unset' > "$tmp/ate-xray"
+  kubectl -n ax-system create secret generic alwayson-ate-xray --from-file=MCP_XRAY_TOKEN="$tmp/ate-xray" >/dev/null
+  kubectl -n ax-system label secret alwayson-ate-xray ax.io/credential=true >/dev/null
+fi
 
 log "done"

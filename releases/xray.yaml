@@ -86,3 +86,21 @@ spec:
       gatewayNamespace: agentgateway-system
       sectionName: http
       httpRedirect: false
+---
+# x-ray over the gateway's HTTPS listener (the alwayson Task).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: xray-https
+  namespace: xray
+spec:
+  parentRefs:
+    - name: agentgateway-external
+      namespace: agentgateway-system
+      sectionName: https
+  hostnames:
+    - agentgateway-external.agentgateway-system.svc.cluster.local
+  rules:
+    - backendRefs:
+        - name: xray
+          port: 80

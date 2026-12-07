@@ -2,6 +2,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: alwayson
+  namespace: alwayson
 ---
 # Read-only access for alwayson (Events) and the kubernetes-mcp-server it runs
 # (read_only = true): the built-in "view" role (no Secrets) plus the
@@ -45,4 +46,46 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: alwayson
+    namespace: alwayson
+---
+# The Task has no mounted ServiceAccount: it is given a token of this one.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alwayson-actor
+  namespace: alwayson
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alwayson-actor-token
+  namespace: alwayson
+  annotations:
+    kubernetes.io/service-account.name: alwayson-actor
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alwayson-actor-cluster-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alwayson-cluster-read
+subjects:
+  - kind: ServiceAccount
+    name: alwayson-actor
+    namespace: alwayson
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alwayson-actor-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: alwayson-actor
     namespace: alwayson

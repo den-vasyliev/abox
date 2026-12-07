@@ -87,10 +87,7 @@ releases/
   ego.yaml           ego (agent evaluation) + the HelmRepository for the project's charts
   xray.yaml          x-ray (agent memory)
   kustomization.yaml
-alwayson/            alwayson agent, not reconciled by Flux (make alwayson, make alwayson-actor)
-  image/             Dockerfile: alwayson + github-mcp-server + kubernetes-mcp-server
-  standalone/        Deployment, Service, read-only RBAC (kustomize)
-  substrate/         ActorTemplate, egress policy, WorkerPool, RBAC, deploy.sh
+alwayson/            image and Helm chart of the alwayson agent (make alwayson-publish)
 scripts/
   setup.sh           Called by make run
   seed.sh            Called by setup.sh and make seed: CA/JWT pools, DB passwords, model key

@@ -8,9 +8,8 @@ help:
 	@echo "  apply      - Apply OpenTofu configuration"
 	@echo "  seed       - Create the kagent/Substrate Secrets (CA pools, DB passwords, OPENAI_API_KEY)"
 	@echo "  fix-egress - Repair nested-Docker egress (Codespaces) and verify nodes"
-	@echo "  alwayson-image - Build the alwayson image and load it into kind"
-	@echo "  alwayson       - Run alwayson as a Deployment (alwayson/standalone)"
-	@echo "  alwayson-actor - Run alwayson as an Agent Substrate actor (alwayson/substrate)"
+	@echo "  alwayson-xray  - Give alwayson its x-ray keys (XRAY_ADMIN_TOKEN=...)"
+	@echo "  alwayson-publish - Build and push the alwayson image and chart"
 	@echo "  studio     - Install the AX CLI and AX Studio and (re)start Studio on :8080"
 
 run:
@@ -31,22 +30,19 @@ fix-egress:
 	@bash scripts/fix-egress.sh
 	@bash scripts/fix-egress.sh verify abox
 
-# alwayson: source from the public repository unless ALWAYSON_SRC names a
-# checkout (ALWAYSON_SRC=../alwayson) or a git ref (repo.git\#branch).
-CLUSTER      ?= abox
+alwayson-xray:
+	@bash scripts/alwayson-xray.sh
+
+# Publishes ghcr.io/triageagent-dev/alwayson and charts/alwayson. Needs
+# docker and helm signed in to ghcr.io. Bump VERSION for a new release, then
+# alwayson/chart (version, image digest) and releases/alwayson.yaml.
+VERSION      ?= 0.1.0
 ALWAYSON_SRC ?= https://github.com/triageagent-dev/alwayson.git
-
-alwayson-image:
-	@docker build --build-context alwayson=$(ALWAYSON_SRC) -t alwayson-incluster:dev alwayson/image
-	@kind load docker-image alwayson-incluster:dev --name $(CLUSTER)
-
-alwayson: alwayson-image
-	@kubectl apply -k alwayson/standalone
-	@kubectl -n alwayson rollout restart deploy/alwayson
-	@kubectl -n alwayson rollout status deploy/alwayson --timeout=3m
-
-alwayson-actor: alwayson-image
-	@bash alwayson/substrate/deploy.sh
+alwayson-publish:
+	docker build --platform linux/amd64 --build-context alwayson=$(ALWAYSON_SRC) -t ghcr.io/triageagent-dev/alwayson:$(VERSION) alwayson/image
+	docker push ghcr.io/triageagent-dev/alwayson:$(VERSION)
+	helm package alwayson/chart --version $(VERSION) -d /tmp
+	helm push /tmp/alwayson-$(VERSION).tgz oci://ghcr.io/triageagent-dev/charts
 
 tofu:
 	@cd bootstrap && tofu init
@@ -71,4 +67,4 @@ push:
 studio:
 	@bash scripts/ax.sh
 
-.PHONY: alwayson-image alwayson alwayson-actor studio
+.PHONY: alwayson-xray alwayson-publish studio

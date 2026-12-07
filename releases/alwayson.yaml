@@ -1,0 +1,36 @@
+# alwayson (github.com/triageagent-dev/alwayson): watches the cluster's Warning
+# Events, keeps issues in x-ray memory, serves a UI and MCP on port 8090. The
+# chart (alwayson/chart) runs it twice: a Deployment, and an AX Task (an Agent
+# Substrate actor that AX Studio lists). Each has its own x-ray tenant and key:
+# `make alwayson-xray`. Image and chart: ghcr.io/triageagent-dev.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: alwayson
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alwayson
+  namespace: alwayson
+spec:
+  interval: 1h
+  timeout: 20m
+  releaseName: alwayson
+  dependsOn:
+    - name: substrate
+      namespace: ate-system
+  chart:
+    spec:
+      chart: alwayson
+      version: "0.1.0"
+      sourceRef:
+        kind: HelmRepository
+        name: triageagent
+        namespace: flux-system
+  install:
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1

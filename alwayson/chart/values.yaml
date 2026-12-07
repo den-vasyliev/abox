@@ -1,0 +1,17 @@
+image:
+  repository: ghcr.io/triageagent-dev/alwayson
+  digest: sha256:023b8ce3c3a1a0b51ce816553dbed39181ef6c6652c7e50c776b629d154acc6c
+workspace: abox
+xrayMap: trial-triage-services
+pod:
+  # In-cluster, with the pod's own x-ray key (Secret alwayson-xray).
+  xrayURL: http://xray.xray.svc.cluster.local/mcp/t/alwayson
+task:
+  # The same agent as an AX Task (an Agent Substrate actor, listed by AX Studio).
+  enabled: true
+  name: alwayson
+  axServer: http://ax-server.ax-system.svc.cluster.local:8080
+  # Through the gateway over HTTPS; the egress gateway adds the task's x-ray
+  # key (Secret ax-system/alwayson-ate-xray), so the task never holds it.
+  xrayURL: https://agentgateway-external.agentgateway-system.svc.cluster.local/mcp/t/alwayson-ate
+  xrayHost: agentgateway-external.agentgateway-system.svc.cluster.local

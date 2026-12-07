@@ -9,3 +9,4 @@ resources:
   - ego.yaml
   - xray.yaml
   - ax.yaml
+  - alwayson.yaml
