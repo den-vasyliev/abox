@@ -19,10 +19,10 @@ variable "releases_artifact" {
   # branch's bundle. .github/workflows/flux-push.yaml derives the name per
   # branch; a feature branch sets this to match.
   #
-  # THIS BRANCH (kagent-1.0) follows its own stream so that a plain `make run`
-  # installs its bundle. When it is merged to main, set this back to
-  # "releases" and pin releases_filter to main's first release of this content.
-  default = "releases-kagent-1.0"
+  # THIS BRANCH (feat/ax-studio) follows its own stream so that a plain
+  # `make run` installs its bundle. When it is merged, set this back to the
+  # target's stream ("releases-kagent-1.0" for kagent-1.0).
+  default = "releases-ax-studio"
 }
 
 variable "releases_version" {
