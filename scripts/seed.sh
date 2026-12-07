@@ -57,6 +57,7 @@ ns ate-system
 ns kagent
 ns ego
 ns alwayson
+ns ax-system
 
 # CA pools that sign service DNS, database login and pod identity certificates.
 for pool in service-dns-ca-pool postgres-ca-pool pod-identity-ca-pool; do
@@ -147,6 +148,15 @@ else
   openssl rand -hex 32 | tr -d '\n' > "$tmp/otlp"
   kubectl -n ego create secret generic ego-otlp-token --from-file=OTLP_TOKEN="$tmp/otlp"
   log "made ego-otlp-token"
+fi
+
+# AX's database password: made once, for the same reason as the ones above.
+if have ax-system ax-postgres; then
+  log "ax-postgres exists"
+else
+  openssl rand -hex 24 | tr -d '\n' > "$tmp/ax"
+  kubectl -n ax-system create secret generic ax-postgres --from-file=password="$tmp/ax"
+  log "made ax-postgres"
 fi
 
 # The model key the default agents use.

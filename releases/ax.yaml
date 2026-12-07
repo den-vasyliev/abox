@@ -1,0 +1,353 @@
+# AX (v0.4.0-rc.2, github.com/google/ax): runs tasks in sandboxes on Agent Substrate.
+# ax-server and its PostgreSQL are the upstream deploy/ manifests of that
+# release with the images pinned. `ax install` is not used: it expects
+# Substrate's Envoy router, and this cluster runs the agentgateway one. What it
+# would grant is in substrate.yaml (API owner, router caller, credential
+# policy). The database password is made by `make seed`. The CLI and the web UI
+# (AX Studio) run on the host: scripts/ax.sh (`make studio`).
+#
+# ax-server does not authenticate its callers; its NetworkPolicy keeps tasks
+# away from it. Do not expose it beyond a port-forward.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ax-system
+  labels:
+    # Substrate's NetworkPolicies admit only labelled namespaces.
+    ate.dev/api-access: "true"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ax-postgres
+  namespace: ax-system
+  labels:
+    app.kubernetes.io/name: ax-postgres
+    app.kubernetes.io/part-of: ax
+spec:
+  replicas: 1
+  serviceName: ax-postgres
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ax-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ax-postgres
+    spec:
+      # Give Postgres time for a clean shutdown checkpoint.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_USER
+              value: ax
+            - name: POSTGRES_DB
+              value: ax
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ax-postgres
+                  key: password
+            # A subdirectory, because the volume root may contain lost+found.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+              name: postgres
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "ax", "-d", "ax"]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: ax-postgres
+          app.kubernetes.io/part-of: ax
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ax-postgres
+  namespace: ax-system
+  labels:
+    app.kubernetes.io/name: ax-postgres
+    app.kubernetes.io/part-of: ax
+spec:
+  ports:
+    - port: 5432
+      targetPort: 5432
+      name: postgres
+  selector:
+    app.kubernetes.io/name: ax-postgres
+---
+# Only ax-server may connect to the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ax-postgres
+  namespace: ax-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ax-postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ax-server
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ax-server
+  namespace: ax-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ax-server
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ax-server
+subjects:
+  - kind: ServiceAccount
+    name: ax-server
+    namespace: ax-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ax-server
+---
+# OpenTelemetry settings for ax-server, read with envFrom. Point ax-server at a
+# collector here; see docs/observability.md. On a cluster that runs Agent
+# Substrate, the endpoint can be the one in ate-system's ate-otel-config.
+# Editing this ConfigMap does not restart ax-server; follow a change with
+# `kubectl -n ax-system rollout restart deployment/ax-server`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ax-otel-config
+  namespace: ax-system
+data:
+  # OTLP export is off until you set a collector. Metrics stay on /metrics
+  # (port 9090) and events go to stdout. To export, set the endpoint and
+  # remove the two exporter lines; add OTEL_LOGS_EXPORTER: otlp to send
+  # events too.
+  # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc:4317
+  OTEL_TRACES_EXPORTER: none
+  OTEL_METRICS_EXPORTER: prometheus
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ax-server
+  namespace: ax-system
+  labels:
+    app.kubernetes.io/name: ax-server
+    app.kubernetes.io/part-of: ax
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ax-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ax-server
+    spec:
+      serviceAccountName: ax-server
+      containers:
+        - name: ax-server
+          image: ghcr.io/google/ax/ax-server@sha256:0f2e31a9c6e143df613dd7cb03460b8ea48169305268022f92a96503894aefbd
+          imagePullPolicy: Always
+          args:
+            - "--addr=:8080"
+            - "--store=postgres://ax@ax-postgres.ax-system.svc.cluster.local:5432/ax?sslmode=disable"
+            - "--substrate-endpoint=api.ate-system.svc.cluster.local:443"
+            - "--substrate-authority=api.ate-system.svc"
+            - "--substrate-token-file=/var/run/secrets/ateapi/token"
+            - "--substrate-ca-file=/run/servicedns-ca/trust-bundle.pem"
+            - "--router-url=https://atenet-router.ate-system.svc.cluster.local:443"
+          envFrom:
+            - configMapRef:
+                name: ax-otel-config
+          env:
+            # The resource attributes come from the downward API. Kubernetes
+            # expands $(VAR) only for a variable listed earlier.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.namespace.name=$(POD_NAMESPACE),k8s.pod.name=$(POD_NAME),k8s.pod.uid=$(POD_UID),service.instance.id=$(POD_UID)"
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ax-postgres
+                  key: password
+            # Empty runs the runner baked into each task image.
+            - name: AX_RUNNER_VOLUME_IMAGE
+              value: "ghcr.io/google/ax/ax-runner-volume@sha256:a85dc4ac3e4b060d9157e3f80c01463544e79a0e92106bacad1e4f3f3cf5e4d5"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - mountPath: /var/run/secrets/ateapi
+              name: ate-token
+              readOnly: true
+            - mountPath: /run/servicedns-ca
+              name: servicedns-ca
+              readOnly: true
+            - mountPath: /run/podidentity.podcert.ate.dev
+              name: podidentity
+              readOnly: true
+      volumes:
+        - name: ate-token
+          projected:
+            defaultMode: 420
+            sources:
+              - serviceAccountToken:
+                  audience: api.ate-system.svc
+                  expirationSeconds: 7200
+                  path: token
+        - name: servicedns-ca
+          projected:
+            defaultMode: 420
+            sources:
+              - clusterTrustBundle:
+                  labelSelector:
+                    matchLabels:
+                      podcert.ate.dev/canarying: live
+                  path: trust-bundle.pem
+                  signerName: servicedns.podcert.ate.dev/identity
+        - name: podidentity
+          projected:
+            defaultMode: 420
+            sources:
+              - podCertificate:
+                  credentialBundlePath: credential-bundle.pem
+                  keyType: ECDSAP256
+                  signerName: podidentity.podcert.ate.dev/identity
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ax-server
+  namespace: ax-system
+  labels:
+    app.kubernetes.io/name: ax-server
+    app.kubernetes.io/part-of: ax
+spec:
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+    - port: 9090
+      targetPort: 9090
+      name: metrics
+  selector:
+    app.kubernetes.io/name: ax-server
+---
+# ax-server does not authenticate its callers yet, so code running in a task
+# must not reach it: that rules out the worker pods, which run the sandboxes,
+# and the egress gateway, which connects on their behalf. Other pods may
+# connect, and kubectl port-forward is not affected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ax-server
+  namespace: ax-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ax-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchExpressions:
+              - key: ate.dev/worker-pool
+                operator: DoesNotExist
+              - key: app
+                operator: NotIn
+                values: ["atenet-egress"]
+---
+# The workers AX tasks run on.
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: ax-pool
+  namespace: default
+spec:
+  replicas: 2
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.0@sha256:f8987236c6256f58c4b2625e543b43f4ae4bdded6ee6821c03d966effb7c0f17
+  sandboxClasses:
+    - name: gvisor
+  template:
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "1Gi"
+      limits:
+        cpu: "2"
+        memory: "6Gi"

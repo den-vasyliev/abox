@@ -11,6 +11,7 @@ help:
 	@echo "  alwayson-image - Build the alwayson image and load it into kind"
 	@echo "  alwayson       - Run alwayson as a Deployment (alwayson/standalone)"
 	@echo "  alwayson-actor - Run alwayson as an Agent Substrate actor (alwayson/substrate)"
+	@echo "  studio     - Install the AX CLI and AX Studio and (re)start Studio on :8080"
 
 run:
 	@bash scripts/setup.sh
@@ -67,4 +68,7 @@ push:
 	@git push origin main $(NEW_TAG)
 	@echo "Tagged and pushed $(NEW_TAG)"
 
-.PHONY: alwayson-image alwayson alwayson-actor
+studio:
+	@bash scripts/ax.sh
+
+.PHONY: alwayson-image alwayson alwayson-actor studio

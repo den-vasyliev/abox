@@ -534,10 +534,14 @@ spec:
         bootstrapOwners:
           - spiffe://cluster.local/ns/kagent/sa/kagent-controller
           - system:serviceaccount:ate-system:ate-client
-    # The kagent controller sends traffic to agents through the router.
+          # AX's server (ax.yaml).
+          - system:serviceaccount:ax-system:ax-server
+    # The kagent controller sends traffic to agents through the router, and
+    # ax-server to its tasks.
     atenetRouter:
       ingressAllowedSPIFFEIDs:
         - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+        - spiffe://cluster.local/ns/ax-system/sa/ax-server
     # The kagent atespace may read Secrets of the kagent namespace, where the
     # agents and the Secrets they read live. The provider denies everything
     # else until a policy allows it.
@@ -549,3 +553,10 @@ spec:
         # the Secrets of namespace alwayson.
         - atespace: alwayson
           allowedNamespaces: [alwayson]
+        # AX tasks (atespace default) may be given only the Secrets of
+        # ax-system that carry this label.
+        - atespace: default
+          allowedNamespaces: [ax-system]
+          secretSelector:
+            matchLabels:
+              ax.io/credential: "true"

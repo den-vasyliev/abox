@@ -112,4 +112,7 @@ else
   log "Skipping cloud-provider-kind install"
 fi
 
+# AX CLI and AX Studio on this machine, on this cluster.
+bash "${SCRIPT_DIR}/ax.sh" || log "WARNING: AX Studio did not start; run 'make studio'"
+
 log "=== setup complete ==="

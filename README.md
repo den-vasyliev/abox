@@ -11,6 +11,7 @@
 | **agentgateway 1.8.1** | AI-aware API gateway (Gateway API–native, MCP-aware) |
 | **kagent 1.0.1** | Kubernetes-native AI agent framework; every agent runs on Agent Substrate |
 | **Agent Substrate 1.0.1** | Sandboxed (gVisor) runtime that snapshots idle agents; PostgreSQL, object store and certificate controller included |
+| **AX v0.4.0-rc.2 + AX Studio** | Runs tasks in their own sandboxes on Agent Substrate; Studio is the web UI on the host |
 | **ego 0.8.3** | Evaluates agents from their OpenTelemetry traces (trial install: sign-in off, OTLP bearer token) |
 | **x-ray 2.12.0** | Typed agent memory with recall: MemoryCell CRDs, search, MCP. Token mode: every route needs an agent token; reached through the gateway |
 | **Flux CD 2.x** (Flux Operator 0.64) | GitOps/GitLessOps operator — keeps the cluster in sync with OCI artifacts |
@@ -44,6 +45,7 @@ The kagent UI and x-ray are behind the gateway. The others are reached with `kub
 | What | Command | Then open |
 |---|---|---|
 | kagent UI | `kubectl -n kagent port-forward svc/kagent-ui 8082:8080` | http://localhost:8082 |
+| AX Studio | `make studio` (`make run` already starts it) | http://127.0.0.1:8080, or the forwarded port 8080 in a Codespace |
 | kagent API (gRPC) | `kubectl -n kagent port-forward svc/kagent-controller 8083:8083` | `localhost:8083` |
 | ego | `kubectl -n ego port-forward svc/ego 8001:8001` | http://localhost:8001 |
 | x-ray (MCP and viewer) | none, it is behind the gateway | MCP at `http://xray.localtest.me/mcp` with `Authorization: Bearer <token>`; the graph viewer at `/ui` after signing in at `/login` with a token. The name resolves to 127.0.0.1; if the gateway is not on localhost:80, send `Host: xray.localtest.me` to the gateway address. The viewer says "Failed to load graph: HTTP 404" until a map is registered, and a fresh install has none |
@@ -77,6 +79,15 @@ kubectl -n kagent rollout restart deploy    # pods read the key when they start
 
 `make seed` is safe to run again: CA pools, database passwords and tokens that exist are never regenerated, because the database volume and the issued identities depend on them.
 
+### AX and AX Studio
+
+AX runs in the cluster (`releases/ax.yaml`, namespace `ax-system`); the `ax` CLI and AX Studio run on your machine. Two things do not work out of the box with an existing cluster like this one:
+
+- **Studio only looks for a cluster of its own, `ax-local`.** It has no setting for another one ([support for other clusters was removed](https://github.com/agentexecutor/studio/pull/28)), so started by itself it offers "Set up AX" and would create a second cluster. `scripts/ax.sh` starts it with `--ax-bin ~/.ax/bin/ax-abox`, a wrapper that answers `ax local status` with the `abox` cluster and refuses `local start`, `stop` and `delete`. Start Studio with `make studio`, not with `ax-studio` or `ax studio`.
+- **`ax install` fails here** with `container "atenet-router" not found`: it expects Substrate's Envoy router, and this cluster runs the agentgateway one. Do not run it. Flux installs the AX server from `releases/ax.yaml`, and the access it needs is in `releases/substrate.yaml`.
+
+The CLI needs nothing special: `ax --context kind-abox get tasks`. On the **Local cluster** page Studio shows the cluster as `abox`.
+
 ## How it works
 
 ```
@@ -91,8 +102,9 @@ make run  →  scripts/setup.sh
                               kind-nodes (proxy ARP/NDP on every node)
                               substrate (podcert, PostgreSQL, atelet, control plane)
                               kagent (agent runtime + HTTPRoute)
-                              ego, xray
+                              ego, xray, ax
   → scripts/seed.sh            CA/JWT pools, database passwords, tokens, model key (Secrets)
+  → scripts/ax.sh              AX CLI and AX Studio on the host
 ```
 
 `seed.sh` runs right after `tofu apply`. The releases need its Secrets: a pod that starts before they exist waits, and Flux keeps retrying.
@@ -128,9 +140,10 @@ In a GitHub Codespace use at least the 4-core / 16 GB machine. If image pulls ti
 | `bootstrap/` | OpenTofu: KinD + Flux bootstrap (operator, instance, RSIP, ResourceSet) |
 | `bootstrap/flux-instance.yaml` | `FluxInstance` applied by the bootstrap Job |
 | `releases/crds/` | CRD HelmReleases: gateway-api, agentgateway, substrate, kagent |
-| `releases/` | App HelmReleases (agentgateway, substrate, kagent, ego, xray) + Gateway + HTTPRoute + the kind node DaemonSet |
+| `releases/` | App HelmReleases (agentgateway, substrate, kagent, ego, xray, ax) + Gateway + HTTPRoute + the kind node DaemonSet |
 | `scripts/setup.sh` | Full setup script (`make run`) |
 | `scripts/seed.sh` | Creates the Substrate CA/JWT pools, database passwords, the ego token and the model key as Secrets (`make seed`) |
+| `scripts/ax.sh` | Installs the AX CLI and AX Studio and starts Studio (`make studio`) |
 | `scripts/fix-egress.sh` | Repairs nested-Docker egress on Codespaces (`make fix-egress`) |
 | `alwayson/` | The alwayson agent as a Deployment or an Agent Substrate actor (`make alwayson`, `make alwayson-actor`); not reconciled by Flux |
 | `.github/workflows/flux-push.yaml` | CI: publish `releases/` as OCI artifact on `v*` tags |

@@ -8,3 +8,4 @@ resources:
   - kagent.yaml
   - ego.yaml
   - xray.yaml
+  - ax.yaml
