@@ -11,7 +11,7 @@
 | **agentgateway 1.8.1** | AI-aware API gateway (Gateway API–native, MCP-aware) |
 | **kagent 1.0.1** | Kubernetes-native AI agent framework; every agent runs on Agent Substrate |
 | **Agent Substrate 1.0.1** | Sandboxed (gVisor) runtime that snapshots idle agents; PostgreSQL, object store and certificate controller included |
-| **ego 0.8.3** | Evaluates agents from their OpenTelemetry traces (trial install: sign-in off, OTLP bearer token) |
+| **ego 0.10.3** | Evaluates agents from their OpenTelemetry traces (trial install: sign-in off, OTLP bearer token) |
 | **x-ray 2.12.0** | Typed agent memory with recall: MemoryCell CRDs, search, MCP. Token mode: every route needs an agent token; reached through the gateway |
 | **Flux CD 2.x** (Flux Operator 0.64) | GitOps/GitLessOps operator — keeps the cluster in sync with OCI artifacts |
 | **KinD** | Local Kubernetes 1.37 (1 control-plane + 2 workers). Any Kubernetes 1.37+ works |
