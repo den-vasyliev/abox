@@ -26,6 +26,8 @@ FROM quay.io/containers/kubernetes_mcp_server:v0.1.3 AS kubernetes
 # busybox: the entrypoint is a shell script (kubeconfig for the actor).
 FROM busybox:1.37-musl
 COPY --from=build /alwayson /usr/local/bin/alwayson
+# busybox has no root certificates: without them no HTTPS call can be verified.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=ax /ax /usr/local/bin/ax
 COPY --from=github /server/github-mcp-server /usr/local/bin/github-mcp-server
 COPY --from=kubernetes /app/kubernetes-mcp-server /usr/local/bin/kubernetes-mcp-server
