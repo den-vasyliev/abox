@@ -21,7 +21,7 @@ abox is a **local AI infrastructure sandbox**. A single `make run` provisions a 
 | Agent runtime | kagent (runs every agent on Agent Substrate) | 1.0.1 |
 | Agent sandbox runtime | Agent Substrate (gVisor sandboxes, snapshots idle agents) | 1.0.1 |
 | Gateway API | gateway-api (experimental channel) | v1.6.2 |
-| Agent evaluation | ego (chart `oci://ghcr.io/triageagent-dev/charts/ego`) | 0.8.3 |
+| Agent evaluation | ego (chart `oci://ghcr.io/triageagent-dev/charts/ego`) | 0.10.3 |
 | Agent memory | x-ray (chart `oci://ghcr.io/triageagent-dev/charts/xray`) | 2.12.0 |
 | OCI artifact store | GHCR | — |
 | CI | GitHub Actions | — |
