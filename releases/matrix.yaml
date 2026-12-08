@@ -1,0 +1,153 @@
+# The messenger of the alwayson demo: Continuwuity (Matrix) and a web client,
+# both reachable only inside the cluster. No federation, no sign-up. The alwayson
+# pod is the application service; spots never talk to it. `make seed` writes the
+# server's config: it registers the leader and makes the user "operator".
+#   kubectl -n matrix port-forward svc/matrix 6167 &
+#   kubectl -n matrix port-forward svc/cinny 8008:80
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: matrix
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: matrix
+  namespace: matrix
+spec:
+  selector:
+    app: continuwuity
+  ports:
+    - {name: http, port: 6167, targetPort: 6167}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: continuwuity
+  namespace: matrix
+spec:
+  serviceName: matrix
+  replicas: 1
+  selector:
+    matchLabels:
+      app: continuwuity
+  template:
+    metadata:
+      labels:
+        app: continuwuity
+    spec:
+      # A Service named like the server would inject variables it reads as config.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: continuwuity
+          image: ghcr.io/continuwuity/continuwuity:v26.9.1@sha256:469f6a432d25f4649700437161bc2b7da7a9a3e14b358936c95312f5cd056e19
+          env:
+            - {name: CONTINUWUITY_CONFIG, value: /etc/continuwuity/continuwuity.toml}
+          ports:
+            - containerPort: 6167
+          readinessProbe:
+            httpGet: {path: /_matrix/client/versions, port: 6167}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/continuwuity}
+            - {name: config, mountPath: /etc/continuwuity, readOnly: true}
+      volumes:
+        - name: config
+          secret:
+            secretName: matrix-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# Only the alwayson namespace may talk to the server (a port-forward is not
+# subject to this).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: continuwuity
+  namespace: matrix
+spec:
+  podSelector:
+    matchLabels:
+      app: continuwuity
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: alwayson
+      ports:
+        - port: 6167
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cinny
+  namespace: matrix
+data:
+  config.json: |
+    {"defaultHomeserver": 0, "homeserverList": ["http://localhost:6167"], "allowCustomHomeservers": false}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cinny
+  namespace: matrix
+spec:
+  selector:
+    app: cinny
+  ports:
+    - {name: http, port: 80, targetPort: 80}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cinny
+  namespace: matrix
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cinny
+  template:
+    metadata:
+      labels:
+        app: cinny
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: cinny
+          image: ghcr.io/cinnyapp/cinny:v5.0.1@sha256:cd6130b975a099ab6fdb92d5557a9620c5941cbd3f1f13eb81d360063ba6bda3
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet: {path: /, port: 80}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /app/config.json, subPath: config.json, readOnly: true}
+      volumes:
+        - name: config
+          configMap:
+            name: cinny

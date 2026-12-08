@@ -59,6 +59,7 @@ ns ego
 ns alwayson
 ns ax-system
 ns temporal
+ns matrix
 
 # CA pools that sign service DNS, database login and pod identity certificates.
 for pool in service-dns-ca-pool postgres-ca-pool pod-identity-ca-pool; do
@@ -240,6 +241,52 @@ else
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n ax-system label --overwrite secret alwayson-temporal ax.io/credential=true >/dev/null
   log "made temporal-agent-keys"
+fi
+
+# The messenger (releases/matrix.yaml). The server's config makes the user
+# "operator" and registers alwayson as its application service at start; the
+# leader gets the token as a file. Made once.
+if have matrix matrix-config && have alwayson alwayson-matrix; then
+  log "matrix-config exists"
+else
+  openssl rand -hex 32 | tr -d '\n' > "$tmp/as-token"
+  openssl rand -hex 16 | tr -d '\n' > "$tmp/operator-password"
+  cat > "$tmp/continuwuity.toml" <<TOML
+[global]
+server_name = "abox.local"
+database_path = "/var/lib/continuwuity"
+address = ["0.0.0.0"]
+port = 6167
+allow_federation = false
+trusted_servers = []
+allow_registration = false
+allow_announcements_check = false
+new_user_displayname_suffix = ""
+admin_execute_errors_ignore = true
+admin_execute = [
+  "users create-user operator $(cat "$tmp/operator-password")",
+  '''appservices register
+\`\`\`
+id: alwayson
+url: null
+as_token: $(cat "$tmp/as-token")
+hs_token: $(openssl rand -hex 32)
+sender_localpart: alwayson
+rate_limited: false
+namespaces:
+  users:
+    - {exclusive: true, regex: '@(alwayson|spot-.*):abox\.local'}
+  aliases:
+    - {exclusive: true, regex: '#(alwayson|job-.*):abox\.local'}
+  rooms: []
+\`\`\`''',
+]
+TOML
+  kubectl -n matrix create secret generic matrix-config --from-file=continuwuity.toml="$tmp/continuwuity.toml" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl -n alwayson create secret generic alwayson-matrix --from-file=as-token="$tmp/as-token" \
+    --from-file=operator-password="$tmp/operator-password" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  log "made matrix-config"
 fi
 
 log "done"

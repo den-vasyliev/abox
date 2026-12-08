@@ -49,6 +49,11 @@ spec:
             - --agent-task-template=/etc/alwayson-agent/task.yaml
             - --agent-kube-token=/kube/token
             - --agent-kube-ca=/kube/ca.crt
+            {{- if .Values.durable.matrix.url }}
+            - --matrix-url={{ .Values.durable.matrix.url }}
+            - --matrix-server-name={{ .Values.durable.matrix.serverName }}
+            - --matrix-token-file=/matrix/as-token
+            {{- end }}
           env:
             - {name: AX_SERVER, value: "{{ .Values.task.axServer }}"}
             {{- end }}
@@ -88,6 +93,9 @@ spec:
             {{- if .Values.durable.enabled }}
             - {name: agent-task, mountPath: /etc/alwayson-agent, readOnly: true}
             - {name: kube, mountPath: /kube, readOnly: true}
+            {{- if .Values.durable.matrix.url }}
+            - {name: matrix, mountPath: /matrix, readOnly: true}
+            {{- end }}
             {{- end }}
       volumes:
         - name: tmp
@@ -100,4 +108,12 @@ spec:
           secret:
             secretName: alwayson-actor-token
             defaultMode: 0440
+        {{- if .Values.durable.matrix.url }}
+        - name: matrix
+          secret:
+            secretName: alwayson-matrix
+            defaultMode: 0440
+            items:
+              - {key: as-token, path: as-token}
+        {{- end }}
         {{- end }}

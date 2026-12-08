@@ -11,3 +11,4 @@ resources:
   - ax.yaml
   - alwayson.yaml
   - temporal.yaml
+  - matrix.yaml

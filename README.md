@@ -178,6 +178,17 @@ while it works. A spot that restarts continues from its last finished call.
 Spots reach Temporal and x-ray through the gateway over HTTPS, and hold no key.
 They need a real Gemini key: `GEMINI_API_KEY=... make seed`.
 
+**Rooms.** `releases/matrix.yaml` runs a Matrix server and the Cinny web client,
+inside the cluster only. Each investigation has a room; `alwayson team` has the
+reflections and decisions. Write in a job's room and the spot gets it.
+
+```
+kubectl -n matrix port-forward svc/matrix 6167 &
+kubectl -n matrix port-forward svc/cinny 8008:80 &
+kubectl -n alwayson get secret alwayson-matrix -o jsonpath='{.data.operator-password}' | base64 -d; echo
+# open http://localhost:8008 and sign in as operator
+```
+
 ```
 kubectl -n alwayson port-forward svc/alwayson 8090 &
 curl -X POST localhost:8090/api/durable/rca -H 'Content-Type: application/json' \
