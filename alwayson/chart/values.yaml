@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:ef5e90b43cd93725cb23c5f758ef1c37e7753d6c6349a95157f0f8d0c6f3e666
+  digest: sha256:ba58487c19b6f9808d6a90193863891b57cb7cd0a60859890a36aeadbed50b4e
 workspace: abox
 xrayMap: trial-triage-services
 pod:

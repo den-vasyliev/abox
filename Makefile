@@ -36,7 +36,7 @@ alwayson-xray:
 # Publishes ghcr.io/triageagent-dev/alwayson and charts/alwayson. Needs
 # docker and helm signed in to ghcr.io. Bump VERSION for a new release, then
 # alwayson/chart (version, image digest) and releases/alwayson.yaml.
-VERSION      ?= 0.6.0
+VERSION      ?= 0.6.1
 ALWAYSON_SRC ?= https://github.com/triageagent-dev/alwayson.git\#feat/temporal-demo
 alwayson-publish:
 	docker build --platform linux/amd64 --build-context alwayson=$(ALWAYSON_SRC) -t ghcr.io/triageagent-dev/alwayson:$(VERSION) alwayson/image
