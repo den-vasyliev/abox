@@ -50,6 +50,8 @@ resource "kubectl_manifest" "rsip" {
         # bundle. Widen this again once those tags are gone from the registry
         # and main cuts its next release.
         includeTag: '${var.releases_filter}'
+        # Without semver the tags are sorted as text, and 1.0.9 beats 1.0.10.
+        semver: ">=0.0.0"
         limit: 1
       defaultValues:
         tag: "${var.releases_version}"
