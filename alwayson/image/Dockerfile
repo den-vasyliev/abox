@@ -29,8 +29,9 @@ COPY --from=build /alwayson /usr/local/bin/alwayson
 COPY --from=ax /ax /usr/local/bin/ax
 COPY --from=github /server/github-mcp-server /usr/local/bin/github-mcp-server
 COPY --from=kubernetes /app/kubernetes-mcp-server /usr/local/bin/kubernetes-mcp-server
-COPY k8s-mcp.toml /etc/alwayson/k8s-mcp.toml
-COPY entrypoint.sh /entrypoint.sh
+COPY --chmod=0644 k8s-mcp.toml /etc/alwayson/k8s-mcp.toml
+# the mode of the checkout depends on the umask: set it here
+COPY --chmod=0755 entrypoint.sh /entrypoint.sh
 USER 65532:65532
 ENV HOME=/tmp
 ENTRYPOINT ["/entrypoint.sh"]
