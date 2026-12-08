@@ -43,6 +43,9 @@ spec:
             - --temporal-address={{ .Values.durable.temporal }}
             - --reasoning-interval={{ .Values.durable.reasoningInterval }}
             - --observe-min-gap={{ .Values.durable.observeMinGap }}
+            - --observe-escalate={{ .Values.durable.escalate }}
+            - --watch-every={{ .Values.durable.watchEvery }}
+            - --watch-for={{ .Values.durable.watchFor }}
             - --agent-task-template=/etc/alwayson-agent/task.yaml
             - --agent-kube-token=/kube/token
             - --agent-kube-ca=/kube/ca.crt

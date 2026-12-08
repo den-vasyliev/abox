@@ -1,8 +1,9 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:3f83233d6ba96946aeb12df18cce7fd7a99984736faf2fdf0f23a21e5db29c36
+  digest: sha256:0aec36d89acc576115153160295903581c446e368944875970d7a3fd2f83070d
 workspace: abox
-xrayMap: trial-triage-services
+# The service map the chart gives x-ray (alwayson/map, make xray-map).
+xrayMap: abox-services
 pod:
   # In-cluster, with the pod's own x-ray key (Secret alwayson-xray).
   xrayURL: http://xray.xray.svc.cluster.local/mcp/t/alwayson
@@ -24,6 +25,10 @@ durable:
   agentTemporal: agentgateway-external.agentgateway-system.svc.cluster.local:443
   reasoningInterval: 30m
   observeMinGap: 15m
+  # A reflection may start an RCA, whose watch checks this often, this long.
+  escalate: true
+  watchEvery: 5m
+  watchFor: 30m
   # Tools a sub-agent offers the model. Not k8s configuration_view: it returns
   # the kubeconfig, with its token.
   allowTools:

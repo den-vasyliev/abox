@@ -174,7 +174,10 @@ read by `make seed`; unset ones get a placeholder. The task is given a token of 
 `releases/temporal.yaml` runs a Temporal dev server, and the alwayson pod runs
 its loops on it: reflection (started by cluster events), reasoning (every 30
 minutes) and RCA (on demand). Each run gets a sub-agent, an AX Task that Studio
-lists while it works. Sub-agents reach Temporal and x-ray through the gateway
+lists while it works. A reflection may decide to start an RCA, and a watch then
+checks the problem on durable timers, with its sub-agent suspended in between.
+alwayson matches events to the services in `alwayson/map`, which the chart gives
+x-ray (`make xray-map` rebuilds it). Sub-agents reach Temporal and x-ray through the gateway
 over HTTPS, and hold no key. They need a real Gemini key:
 `GEMINI_API_KEY=... make seed`.
 

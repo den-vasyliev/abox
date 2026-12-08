@@ -1,0 +1,24 @@
+# The abox service map, as x-ray takes maps: a mental_map memory cell holding the
+# snapshot. alwayson matches a Warning Event's workload to a service in it.
+apiVersion: xray.ai/v1alpha1
+kind: MemoryCell
+metadata:
+  name: mental-map-{{ .Values.xrayMap }}
+  namespace: xray
+  labels:
+    xray.ai/kind: mental_map
+spec:
+  id: mental-map-{{ .Values.xrayMap }}
+  kind: mental_map
+  scope: public
+  subject: {{ .Values.xrayMap }}
+  title: {{ .Values.xrayMap }}
+  content: Services of the abox cluster and which call which.
+  confidence: "1.0"
+  createdAt: "2026-12-08T00:00:00Z"
+  updatedAt: "2026-12-08T00:00:00Z"
+  status: active
+  data:
+    graph:
+      bytes: {{ .Files.Get (printf "files/%s.graph.gob.gz" .Values.xrayMap) | b64enc }}
+      mime: application/x-gzip
