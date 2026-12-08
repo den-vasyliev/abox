@@ -22,7 +22,7 @@ variable "releases_artifact" {
   # THIS BRANCH (feat/ax-studio) follows its own stream so that a plain
   # `make run` installs its bundle. When it is merged, set this back to the
   # target's stream ("releases-kagent-1.0" for kagent-1.0).
-  default = "releases-ax-studio"
+  default = "releases-temporal-demo"
 }
 
 variable "releases_version" {
