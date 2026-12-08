@@ -26,6 +26,8 @@ data:
       - --temporal-tls
       - --temporal-key-header=x-temporal-key
       - --temporal-agent-queue=__NAME__
+      - --matrix-url={{ .Values.durable.matrix.url }}
+      - --matrix-server-name={{ .Values.durable.matrix.serverName }}
       - --mcp-server=xray={{ .Values.task.xrayURL }}
       - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
       - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
@@ -36,6 +38,7 @@ data:
       - {name: MCP_XRAY_TOKEN, value: replaced-by-egress}
       - {name: GITHUB_PERSONAL_ACCESS_TOKEN, value: replaced-by-egress}
       - {name: TEMPORAL_API_KEY, value: replaced-by-egress}
+      - {name: MATRIX_TOKEN, value: replaced-by-egress}
       - {name: KUBE_TOKEN, value: "__KUBE_TOKEN__"}
       - {name: KUBE_CA_DATA, value: "__KUBE_CA_DATA__"}
       - {name: SSL_CERT_FILE, value: /run/ate/egress-trust-bundle/trust-bundle.pem}

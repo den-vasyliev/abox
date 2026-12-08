@@ -244,13 +244,20 @@ else
 fi
 
 # The messenger (releases/matrix.yaml). The server's config makes the user
-# "operator" and registers alwayson as its application service at start; the
-# leader gets the token as a file. Made once.
-if have matrix matrix-config && have alwayson alwayson-matrix; then
+# "operator" and registers two application services at start: the leader
+# (@alwayson, token in alwayson/alwayson-matrix) and the spots (@spot-*, token
+# in ax-system/alwayson-matrix-spots, which the egress gateway adds to a spot's
+# calls). The spots' token cannot act as the leader or the operator.
+# Tokens that exist are kept.
+keep() { # namespace secret key file
+  have "$1" "$2" && kubectl -n "$1" get secret "$2" -o go-template="{{index .data \"$3\"}}" | base64 -d > "$4" && [ -s "$4" ]
+}
+if have matrix matrix-config && have alwayson alwayson-matrix && have ax-system alwayson-matrix-spots; then
   log "matrix-config exists"
 else
-  openssl rand -hex 32 | tr -d '\n' > "$tmp/as-token"
-  openssl rand -hex 16 | tr -d '\n' > "$tmp/operator-password"
+  keep alwayson alwayson-matrix as-token "$tmp/as-token" || openssl rand -hex 32 | tr -d '\n' > "$tmp/as-token"
+  keep alwayson alwayson-matrix operator-password "$tmp/operator-password" || openssl rand -hex 16 | tr -d '\n' > "$tmp/operator-password"
+  keep ax-system alwayson-matrix-spots MATRIX_TOKEN "$tmp/spots-token" || openssl rand -hex 32 | tr -d '\n' > "$tmp/spots-token"
   cat > "$tmp/continuwuity.toml" <<TOML
 [global]
 server_name = "abox.local"
@@ -275,9 +282,23 @@ sender_localpart: alwayson
 rate_limited: false
 namespaces:
   users:
-    - {exclusive: true, regex: '@(alwayson|spot-.*):abox\.local'}
+    - {exclusive: true, regex: '@alwayson:abox\.local'}
   aliases:
-    - {exclusive: true, regex: '#(alwayson|job-.*):abox\.local'}
+    - {exclusive: true, regex: '#(alwayson|job-.*|bus-.*):abox\.local'}
+  rooms: []
+\`\`\`''',
+  '''appservices register
+\`\`\`
+id: alwayson-spots
+url: null
+as_token: $(cat "$tmp/spots-token")
+hs_token: $(openssl rand -hex 32)
+sender_localpart: spot-bus
+rate_limited: false
+namespaces:
+  users:
+    - {exclusive: true, regex: '@spot-.*:abox\.local'}
+  aliases: []
   rooms: []
 \`\`\`''',
 ]
@@ -286,6 +307,11 @@ TOML
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n alwayson create secret generic alwayson-matrix --from-file=as-token="$tmp/as-token" \
     --from-file=operator-password="$tmp/operator-password" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl -n ax-system create secret generic alwayson-matrix-spots --from-file=MATRIX_TOKEN="$tmp/spots-token" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl -n ax-system label --overwrite secret alwayson-matrix-spots ax.io/credential=true >/dev/null
+  # A running server reads its config only at start.
+  kubectl -n matrix delete pod continuwuity-0 --ignore-not-found >/dev/null
   log "made matrix-config"
 fi
 

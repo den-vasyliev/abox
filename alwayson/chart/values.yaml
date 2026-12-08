@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:0cf2e04b95678fa77e0580b05074a3bb064226b385d206de12d6b3f85e323141
+  digest: sha256:152a2c5b9784e3ce830b690a30218eaa8a6a3ac697b84b3f56297187497dca6e
 workspace: abox
 xrayMap: trial-triage-services
 pod:
@@ -28,10 +28,12 @@ durable:
   escalate: true
   watchEvery: 5m
   watchFor: 30m
-  # A room per job on the messenger (releases/matrix.yaml); the pod is its
-  # application service. Spots do not talk to it.
+  # The leader and the spots talk in rooms on the messenger
+  # (releases/matrix.yaml). Each is its own application service; a spot's token
+  # is added by the egress gateway.
   matrix:
     url: http://matrix.matrix.svc.cluster.local:6167
+    host: matrix.matrix.svc.cluster.local
     serverName: abox.local
   # Tools a spot offers the model. Not k8s configuration_view: it returns
   # the kubeconfig, with its token.

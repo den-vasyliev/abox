@@ -76,8 +76,9 @@ spec:
           requests:
             storage: 1Gi
 ---
-# Only the alwayson namespace may talk to the server (a port-forward is not
-# subject to this).
+# Only the leader (namespace alwayson) and the spots, through Substrate's egress
+# gateway (ate-system), may talk to the server. A port-forward is not subject to
+# this.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -93,6 +94,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: alwayson
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ate-system
       ports:
         - port: 6167
 ---
