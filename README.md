@@ -169,16 +169,14 @@ read by `make seed`; unset ones get a placeholder. The task is given a token of 
 `alwayson/alwayson-actor` (read-only) as an environment value, because an actor cannot mount one.
 `make alwayson-publish` builds and pushes the image and the chart.
 
-### Durable loops (Temporal)
+### Durable loops (Temporal and ADK)
 
-`releases/temporal.yaml` runs a Temporal dev server, and the alwayson pod runs
-its loops on it: reflection (started by cluster events), reasoning (every 30
-minutes) and RCA (on demand). Each run gets a sub-agent, an AX Task that Studio
-lists while it works. A reflection may decide to start an RCA, and a watch then
-checks the problem on durable timers, with its sub-agent suspended in between.
-Sub-agents reach Temporal and x-ray through the gateway
-over HTTPS, and hold no key. They need a real Gemini key:
-`GEMINI_API_KEY=... make seed`.
+`releases/temporal.yaml` runs a Temporal dev server. The alwayson pod is the
+leader: it sees events, reads x-ray and Temporal, and decides. Each job goes to a
+spot, an AX Task running an ADK agent as its own workflow, which Studio lists
+while it works. A spot that restarts continues from its last finished call.
+Spots reach Temporal and x-ray through the gateway over HTTPS, and hold no key.
+They need a real Gemini key: `GEMINI_API_KEY=... make seed`.
 
 ```
 kubectl -n alwayson port-forward svc/alwayson 8090 &

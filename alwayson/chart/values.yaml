@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:0aec36d89acc576115153160295903581c446e368944875970d7a3fd2f83070d
+  digest: sha256:30fcc6588550f82d531515716ac1922cb25eda2f4bad830180f0f1c1fff09f46
 workspace: abox
 xrayMap: trial-triage-services
 pod:
@@ -16,11 +16,11 @@ task:
   xrayURL: https://agentgateway-external.agentgateway-system.svc.cluster.local/mcp/t/alwayson-ate
   xrayHost: agentgateway-external.agentgateway-system.svc.cluster.local
 durable:
-  # Reflection, reasoning and RCA as Temporal workflows (releases/temporal.yaml).
-  # Each run gets a sub-agent: an AX Task of its own, removed when it is done.
+  # The pod leads: reflection, reasoning and RCA on Temporal (releases/temporal.yaml).
+  # Each job gets a spot: an AX Task running an ADK agent, removed when done.
   enabled: true
   temporal: temporal.temporal.svc.cluster.local:7233
-  # Sub-agents reach Temporal through the gateway; the egress gateway adds the key.
+  # Spots reach Temporal through the gateway; the egress gateway adds the key.
   agentTemporal: agentgateway-external.agentgateway-system.svc.cluster.local:443
   reasoningInterval: 30m
   observeMinGap: 15m
@@ -28,7 +28,7 @@ durable:
   escalate: true
   watchEvery: 5m
   watchFor: 30m
-  # Tools a sub-agent offers the model. Not k8s configuration_view: it returns
+  # Tools a spot offers the model. Not k8s configuration_view: it returns
   # the kubeconfig, with its token.
   allowTools:
     k8s: events_list,namespaces_list,nodes_top,pods_get,pods_list,pods_list_in_namespace,pods_log,pods_top,resources_get,resources_list

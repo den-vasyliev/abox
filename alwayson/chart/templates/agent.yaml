@@ -1,5 +1,5 @@
 {{- if .Values.durable.enabled }}
-# One sub-agent. The leader fills in the name (also its task queue) and the
+# One spot. The leader fills in the name (also its task queue) and the
 # cluster token, and applies it to ax-server.
 apiVersion: v1
 kind: ConfigMap
@@ -28,13 +28,11 @@ data:
       - --temporal-agent-queue=__NAME__
       - --mcp-server=xray={{ .Values.task.xrayURL }}
       - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
-      - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
       - --mcp-allow-tools=k8s={{ .Values.durable.allowTools.k8s }}
       - --mcp-allow-tools=xray={{ .Values.durable.allowTools.xray }}
       env:
       - {name: GEMINI_API_KEY, value: replaced-by-egress}
       - {name: MCP_XRAY_TOKEN, value: replaced-by-egress}
-      - {name: GITHUB_PERSONAL_ACCESS_TOKEN, value: replaced-by-egress}
       - {name: TEMPORAL_API_KEY, value: replaced-by-egress}
       - {name: KUBE_TOKEN, value: "__KUBE_TOKEN__"}
       - {name: KUBE_CA_DATA, value: "__KUBE_CA_DATA__"}
