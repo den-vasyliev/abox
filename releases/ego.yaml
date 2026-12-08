@@ -41,7 +41,7 @@ spec:
   chart:
     spec:
       chart: ego
-      version: "0.8.3"
+      version: "0.10.3"
       sourceRef:
         kind: HelmRepository
         name: triageagent
