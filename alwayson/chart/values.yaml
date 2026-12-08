@@ -2,8 +2,7 @@ image:
   repository: ghcr.io/triageagent-dev/alwayson
   digest: sha256:0aec36d89acc576115153160295903581c446e368944875970d7a3fd2f83070d
 workspace: abox
-# The service map the chart gives x-ray (alwayson/map, make xray-map).
-xrayMap: abox-services
+xrayMap: trial-triage-services
 pod:
   # In-cluster, with the pod's own x-ray key (Secret alwayson-xray).
   xrayURL: http://xray.xray.svc.cluster.local/mcp/t/alwayson
