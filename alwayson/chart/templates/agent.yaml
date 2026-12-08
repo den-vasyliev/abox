@@ -1,0 +1,42 @@
+{{- if .Values.durable.enabled }}
+# One sub-agent. The leader fills in the name (also its task queue) and the
+# cluster token, and applies it to ax-server.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alwayson-agent-task
+  namespace: alwayson
+data:
+  task.yaml: |
+    apiVersion: ax.io/v1alpha1
+    kind: Task
+    metadata: {name: __NAME__, atespace: default}
+    spec:
+      profile:
+        image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+        resources: {limits: {cpu: "500m", memory: "768Mi"}}
+      gateway: {name: alwayson-agent}
+      commands:
+      - /entrypoint.sh
+      - --log-format=json
+      - --gemini
+      - --gemini-auth=apikey
+      - --workspace={{ .Values.workspace }}
+      - --temporal-address={{ .Values.durable.agentTemporal }}
+      - --temporal-tls
+      - --temporal-key-header=x-temporal-key
+      - --temporal-agent-queue=__NAME__
+      - --mcp-server=xray={{ .Values.task.xrayURL }}
+      - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
+      - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
+      - --mcp-allow-tools=k8s={{ .Values.durable.allowTools.k8s }}
+      - --mcp-allow-tools=xray={{ .Values.durable.allowTools.xray }}
+      env:
+      - {name: GEMINI_API_KEY, value: replaced-by-egress}
+      - {name: MCP_XRAY_TOKEN, value: replaced-by-egress}
+      - {name: GITHUB_PERSONAL_ACCESS_TOKEN, value: replaced-by-egress}
+      - {name: TEMPORAL_API_KEY, value: replaced-by-egress}
+      - {name: KUBE_TOKEN, value: "__KUBE_TOKEN__"}
+      - {name: KUBE_CA_DATA, value: "__KUBE_CA_DATA__"}
+      - {name: SSL_CERT_FILE, value: /run/ate/egress-trust-bundle/trust-bundle.pem}
+{{- end }}

@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:d351a9f837c6ea0ccc7c6f112f4c6bccbb25989816cdf10bac3ba9e69e07be04
+  digest: sha256:3f83233d6ba96946aeb12df18cce7fd7a99984736faf2fdf0f23a21e5db29c36
 workspace: abox
 xrayMap: trial-triage-services
 pod:
@@ -15,3 +15,17 @@ task:
   # key (Secret ax-system/alwayson-ate-xray), so the task never holds it.
   xrayURL: https://agentgateway-external.agentgateway-system.svc.cluster.local/mcp/t/alwayson-ate
   xrayHost: agentgateway-external.agentgateway-system.svc.cluster.local
+durable:
+  # Reflection, reasoning and RCA as Temporal workflows (releases/temporal.yaml).
+  # Each run gets a sub-agent: an AX Task of its own, removed when it is done.
+  enabled: true
+  temporal: temporal.temporal.svc.cluster.local:7233
+  # Sub-agents reach Temporal through the gateway; the egress gateway adds the key.
+  agentTemporal: agentgateway-external.agentgateway-system.svc.cluster.local:443
+  reasoningInterval: 30m
+  observeMinGap: 15m
+  # Tools a sub-agent offers the model. Not k8s configuration_view: it returns
+  # the kubeconfig, with its token.
+  allowTools:
+    k8s: events_list,namespaces_list,nodes_top,pods_get,pods_list,pods_list_in_namespace,pods_log,pods_top,resources_get,resources_list
+    xray: recall,search_graph,search_graph_docs,get_graph_*,list_skills,get_skill

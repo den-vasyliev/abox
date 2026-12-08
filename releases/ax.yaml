@@ -339,7 +339,7 @@ metadata:
   name: ax-pool
   namespace: default
 spec:
-  replicas: 2
+  replicas: 3
   workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.0@sha256:f8987236c6256f58c4b2625e543b43f4ae4bdded6ee6821c03d966effb7c0f17
   sandboxClasses:
     - name: gvisor

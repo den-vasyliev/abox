@@ -101,6 +101,11 @@ spec:
   hostnames:
     - agentgateway-external.agentgateway-system.svc.cluster.local
   rules:
-    - backendRefs:
+    - filters:
+        # Temporal's key, added for the same host (releases/temporal.yaml).
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [x-temporal-key]
+      backendRefs:
         - name: xray
           port: 80

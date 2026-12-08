@@ -90,6 +90,36 @@ spec:
                 - {name: KUBE_CA_DATA, value: "$ca"}
                 - {name: SSL_CERT_FILE, value: /run/ate/egress-trust-bundle/trust-bundle.pem}
               Y
+              {{- if .Values.durable.enabled }}
+              # The sub-agents' egress: the same keys, and Temporal's.
+              cat > /tmp/agent-gateway.yaml <<Y
+              apiVersion: ax.io/v1alpha1
+              kind: Gateway
+              metadata: {name: alwayson-agent, atespace: default}
+              spec:
+                egress:
+                - tlsPassthrough:
+                    hostnames: [kubernetes.default.svc.cluster.local]
+                    ports: {numbers: [443]}
+                - https:
+                    hostnames: [{{ .Values.task.xrayHost }}]
+                    effects:
+                      replaceHeaders:
+                      - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-ate-xray/MCP_XRAY_TOKEN"}
+                      - {header: x-temporal-key, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-temporal/TEMPORAL_API_KEY"}
+                - https:
+                    hostnames: [generativelanguage.googleapis.com]
+                    effects:
+                      replaceHeaders:
+                      - {header: x-goog-api-key, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-gemini/GEMINI_API_KEY"}
+                - https:
+                    hostnames: [api.github.com, raw.githubusercontent.com]
+                    effects:
+                      replaceHeaders:
+                      - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-github/GITHUB_PERSONAL_ACCESS_TOKEN"}
+              Y
+              ax apply -f /tmp/agent-gateway.yaml || { ax delete gateway alwayson-agent; sleep 10; ax apply -f /tmp/agent-gateway.yaml; }
+              {{- end }}
               ax delete task {{ .Values.task.name }} >/dev/null 2>&1 || true
               # a deleted task takes a moment to go away
               for i in 1 2 3 4 5 6 7 8 9 10 11 12; do

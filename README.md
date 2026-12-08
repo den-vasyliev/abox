@@ -169,6 +169,22 @@ read by `make seed`; unset ones get a placeholder. The task is given a token of 
 `alwayson/alwayson-actor` (read-only) as an environment value, because an actor cannot mount one.
 `make alwayson-publish` builds and pushes the image and the chart.
 
+### Durable loops (Temporal)
+
+`releases/temporal.yaml` runs a Temporal dev server, and the alwayson pod runs
+its loops on it: reflection (started by cluster events), reasoning (every 30
+minutes) and RCA (on demand). Each run gets a sub-agent, an AX Task that Studio
+lists while it works. Sub-agents reach Temporal and x-ray through the gateway
+over HTTPS, and hold no key. They need a real Gemini key:
+`GEMINI_API_KEY=... make seed`.
+
+```
+kubectl -n alwayson port-forward svc/alwayson 8090 &
+curl -X POST localhost:8090/api/durable/rca -H 'Content-Type: application/json' \
+  -d '{"Subject":"ego chart is not ready","Namespace":"ego"}'
+kubectl -n temporal port-forward svc/temporal 8233   # Temporal UI
+```
+
 ## Adding components
 
 1. Put CRD charts in `releases/crds/` as HelmReleases (a chart that ships its own CRDs, like x-ray, needs no entry there).

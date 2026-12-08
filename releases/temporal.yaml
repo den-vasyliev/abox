@@ -103,6 +103,11 @@ spec:
         - path: {type: PathPrefix, value: /temporal.api.workflowservice.v1.WorkflowService}
       timeouts:
         request: 0s
+      filters:
+        # x-ray's key, added for the same host: not Temporal's to see.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [authorization]
       backendRefs:
         - name: temporal
           port: 7233
@@ -120,5 +125,9 @@ spec:
   traffic:
     apiKeyAuthentication:
       mode: Strict
+      # Not Authorization: x-ray uses that on the same host.
+      location:
+        header:
+          name: x-temporal-key
       secretRef:
         name: temporal-agent-keys
