@@ -10,3 +10,4 @@ resources:
   - xray.yaml
   - ax.yaml
   - alwayson.yaml
+  - temporal.yaml

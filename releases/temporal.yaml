@@ -1,0 +1,124 @@
+# Temporal for the alwayson demo: one dev server (SQLite on a volume), no auth of
+# its own. In the cluster the alwayson pod uses it directly. Sub-agents (AX
+# Tasks) reach it only through the gateway over HTTPS, which wants an API key;
+# the egress gateway adds that key, so a task never holds it. `make seed` makes
+# the key. UI: kubectl -n temporal port-forward svc/temporal 8233
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temporal
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: temporal
+  template:
+    metadata:
+      labels:
+        app: temporal
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: temporal
+          image: docker.io/temporalio/temporal:1.10.2@sha256:ab03d4a30532dab7c630599232e4c85b860e8bc874e0d3cb839855d7c373ac00
+          args:
+            - server
+            - start-dev
+            - --ip=0.0.0.0
+            - --ui-ip=0.0.0.0
+            - --db-filename=/data/temporal.db
+            - --log-level=warn
+          ports:
+            - {name: grpc, containerPort: 7233}
+            - {name: ui, containerPort: 8233}
+          readinessProbe:
+            tcpSocket: {port: grpc}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: temporal
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  selector:
+    app: temporal
+  ports:
+    - {name: grpc, port: 7233, targetPort: grpc, appProtocol: kubernetes.io/h2c}
+    - {name: ui, port: 8233, targetPort: ui}
+---
+# gRPC paths only, on the same host as the other HTTPS routes (a GRPCRoute may
+# not share a hostname with an HTTPRoute).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: temporal-https
+  namespace: temporal
+spec:
+  parentRefs:
+    - name: agentgateway-external
+      namespace: agentgateway-system
+      sectionName: https
+  hostnames:
+    - agentgateway-external.agentgateway-system.svc.cluster.local
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /temporal.api.workflowservice.v1.WorkflowService}
+      timeouts:
+        request: 0s
+      backendRefs:
+        - name: temporal
+          port: 7233
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: temporal-https
+  namespace: temporal
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: temporal-https
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretRef:
+        name: temporal-agent-keys

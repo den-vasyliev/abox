@@ -58,6 +58,7 @@ ns kagent
 ns ego
 ns alwayson
 ns ax-system
+ns temporal
 
 # CA pools that sign service DNS, database login and pod identity certificates.
 for pool in service-dns-ca-pool postgres-ca-pool pod-identity-ca-pool; do
@@ -225,6 +226,20 @@ if ! have ax-system alwayson-ate-xray; then
   printf 'unset' > "$tmp/ate-xray"
   kubectl -n ax-system create secret generic alwayson-ate-xray --from-file=MCP_XRAY_TOKEN="$tmp/ate-xray" >/dev/null
   kubectl -n ax-system label secret alwayson-ate-xray ax.io/credential=true >/dev/null
+fi
+
+# The key sub-agents use on Temporal's gateway route (releases/temporal.yaml):
+# the gateway checks it, the egress gateway adds it to a sub-agent's calls.
+if have temporal temporal-agent-keys && have ax-system alwayson-temporal; then
+  log "temporal-agent-keys exists"
+else
+  openssl rand -hex 32 | tr -d '\n' > "$tmp/temporal"
+  kubectl -n temporal create secret generic temporal-agent-keys --from-file=alwayson-agent="$tmp/temporal" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl -n ax-system create secret generic alwayson-temporal --from-file=TEMPORAL_API_KEY="$tmp/temporal" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl -n ax-system label --overwrite secret alwayson-temporal ax.io/credential=true >/dev/null
+  log "made temporal-agent-keys"
 fi
 
 log "done"
