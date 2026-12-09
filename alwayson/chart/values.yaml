@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:1ebe2896ad735e06a07b3afbdbdc607da7a8ff577385b1a06778b92023b2db54
+  digest: sha256:3d9e5edfdad68978ad104d8a45cbf489113dea052951311645345ec22653fd7a
 workspace: abox
 xrayMap: abox-services
 # Where the notes of the x-ray tenant "alwayson" are searched. The default,
