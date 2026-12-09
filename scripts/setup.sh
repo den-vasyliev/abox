@@ -86,7 +86,6 @@ log "tofu init done"
 
 # A Codespace restart wipes Docker's data-root -- it lives under /tmp -- and
 # takes the kind cluster with it, while the OpenTofu state still describes one.
-# The three Kubernetes providers are configured from terraform_data.cluster.output,
 # so the first refresh dials an API server that is gone and the plan dies before
 # it can rebuild anything:
 #
@@ -98,9 +97,11 @@ log "tofu init done"
 # nothing to orphan.
 # command -v kind first: without it "kind get clusters" fails and every cluster
 # looks absent, which would prune the state of a perfectly healthy one.
+# The state is read into a variable: under pipefail, "tofu state list | grep -q"
+# fails when grep leaves early.
+STATE="$(tofu state list 2>/dev/null || true)"
 if command -v kind >/dev/null 2>&1 \
-   && tofu state list >/dev/null 2>&1 \
-   && tofu state list 2>/dev/null | grep -qx 'terraform_data.cluster' \
+   && grep -qx 'kind_cluster.this' <<<"${STATE}" \
    && ! kind get clusters 2>/dev/null | grep -qxF "${CLUSTER_NAME:-abox}"; then
   log "state describes cluster '${CLUSTER_NAME:-abox}', kind has no such cluster -- pruning stale state"
   for addr in $(tofu state list 2>/dev/null); do
