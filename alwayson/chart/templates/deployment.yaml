@@ -41,6 +41,14 @@ spec:
             - --temporal-address={{ .Values.durable.temporal }}
             - --otlp-endpoint={{ .Values.durable.traces.endpoint }}
             - --otlp-token-file=/ego/OTLP_TOKEN
+            - --agent-model={{ .Values.durable.model }}
+            - --anthropic-identity-key=/identity/key.pem
+            - --anthropic-issuer={{ .Values.durable.anthropicIssuer }}
+            - --anthropic-federation-rule=$(ANTHROPIC_RULE)
+            - --anthropic-organization=$(ANTHROPIC_ORG)
+            - --anthropic-service-account=$(ANTHROPIC_ACCOUNT)
+            - --anthropic-workspace=$(ANTHROPIC_WORKSPACE)
+            - --anthropic-egress-secret=ax-system/alwayson-anthropic
             {{- if .Values.durable.loops }}
             - --reasoning-interval={{ .Values.durable.reasoningInterval }}
             {{- else }}
@@ -64,8 +72,8 @@ spec:
             - {name: AX_SERVER, value: "{{ .Values.task.axServer }}"}
             {{- end }}
           envFrom:
-            - secretRef:
-                name: alwayson-gemini
+            - configMapRef:
+                name: alwayson-anthropic
             - secretRef:
                 name: alwayson-xray
             - secretRef:
@@ -101,6 +109,7 @@ spec:
             - {name: kube, mountPath: /kube, readOnly: true}
             {{- if .Values.durable.enabled }}
             - {name: ego, mountPath: /ego, readOnly: true}
+            - {name: identity, mountPath: /identity, readOnly: true}
             {{- end }}
             {{- if .Values.durable.matrix.url }}
             - {name: matrix, mountPath: /matrix, readOnly: true}
@@ -121,6 +130,10 @@ spec:
         - name: ego
           secret:
             secretName: alwayson-ego
+            defaultMode: 0440
+        - name: identity
+          secret:
+            secretName: alwayson-identity
             defaultMode: 0440
         {{- end }}
         {{- if .Values.durable.matrix.url }}

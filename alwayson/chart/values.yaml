@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:df9cc4872404f984f8c8d10c24b239d7168718ebd6cd4540b5cfeca59c9ce6f6
+  digest: sha256:236854ea4f53e97d20c3e1da7a84d0eb3f2ffd8315d726030dab8e46c54ceed6
 workspace: abox
 xrayMap: trial-triage-services
 pod:
@@ -25,6 +25,10 @@ durable:
   temporal: temporal.temporal.svc.cluster.local:7233
   # Spots reach Temporal through the gateway; the egress gateway adds the key.
   agentTemporal: agentgateway-external.agentgateway-system.svc.cluster.local:443
+  # The model of the leader and the spots. Claude is reached by Workload
+  # Identity Federation (see scripts/seed.sh); the ids are not in this file.
+  model: claude-haiku-5-5
+  anthropicIssuer: https://alwayson.abox.internal
   # The automatic loops (reflection on events, the timed review). Off: they are
   # the main spend. Asking in the team room works either way.
   loops: false

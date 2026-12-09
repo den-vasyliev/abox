@@ -322,4 +322,30 @@ TOML
   log "made matrix-config"
 fi
 
+# Claude without an API key (Anthropic Workload Identity Federation). The signing
+# key and the ids stay on this machine, outside the repository:
+#   $IDENTITY/key.pem   P-256, made here; register its public half at Anthropic
+#   $IDENTITY/ids.env   ANTHROPIC_RULE, ANTHROPIC_ORG, ANTHROPIC_ACCOUNT, ANTHROPIC_WORKSPACE
+# The leader trades the key for short-lived access tokens and keeps the current
+# one in ax-system/alwayson-anthropic, which the spots' egress gateway adds.
+IDENTITY="${ALWAYSON_IDENTITY:-/workspaces/.alwayson-identity}"
+if [ ! -s "$IDENTITY/key.pem" ]; then
+  ( umask 077; mkdir -p "$IDENTITY"
+    openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$IDENTITY/key.pem" )
+  log "WARNING: made a new identity key: register its public half at Anthropic"
+fi
+kubectl -n alwayson create secret generic alwayson-identity --from-file=key.pem="$IDENTITY/key.pem" \
+  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+if [ -s "$IDENTITY/ids.env" ]; then
+  kubectl -n alwayson create configmap alwayson-anthropic --from-env-file="$IDENTITY/ids.env" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+else
+  log "WARNING: $IDENTITY/ids.env is missing; alwayson cannot reach Claude"
+fi
+if ! have ax-system alwayson-anthropic; then
+  printf 'unset' > "$tmp/anthropic"
+  kubectl -n ax-system create secret generic alwayson-anthropic --from-file=ACCESS_TOKEN="$tmp/anthropic" >/dev/null
+  kubectl -n ax-system label secret alwayson-anthropic ax.io/credential=true >/dev/null
+fi
+
 log "done"

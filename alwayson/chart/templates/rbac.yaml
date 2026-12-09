@@ -89,3 +89,32 @@ subjects:
   - kind: ServiceAccount
     name: alwayson-actor
     namespace: alwayson
+{{- if .Values.durable.enabled }}
+---
+# The leader renews the model token the spots' egress gateway adds: that one
+# Secret, and only changing it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alwayson-model-token
+  namespace: ax-system
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["alwayson-anthropic"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alwayson-model-token
+  namespace: ax-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: alwayson-model-token
+subjects:
+  - kind: ServiceAccount
+    name: alwayson
+    namespace: alwayson
+{{- end }}

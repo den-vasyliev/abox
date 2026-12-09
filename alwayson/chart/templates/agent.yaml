@@ -19,8 +19,7 @@ data:
       commands:
       - /entrypoint.sh
       - --log-format=json
-      - --gemini
-      - --gemini-auth=apikey
+      - --agent-model={{ .Values.durable.model }}
       - --workspace={{ .Values.workspace }}
       - --temporal-address={{ .Values.durable.agentTemporal }}
       - --temporal-tls
@@ -37,7 +36,6 @@ data:
       - --mcp-allow-tools=k8s={{ .Values.durable.allowTools.k8s }}
       - --mcp-allow-tools=xray={{ .Values.durable.allowTools.xray }}
       env:
-      - {name: GEMINI_API_KEY, value: replaced-by-egress}
       - {name: MCP_XRAY_TOKEN, value: replaced-by-egress}
       - {name: GITHUB_PERSONAL_ACCESS_TOKEN, value: replaced-by-egress}
       - {name: TEMPORAL_API_KEY, value: replaced-by-egress}
