@@ -85,7 +85,7 @@ tofu init
 log "tofu init done"
 
 # A Codespace restart wipes Docker's data-root -- it lives under /tmp -- and
-# takes the kind cluster with it, while the OpenTofu state still describes one.
+# takes the kind cluster with it, while the OpenTofu state still describes one,
 # so the first refresh dials an API server that is gone and the plan dies before
 # it can rebuild anything:
 #

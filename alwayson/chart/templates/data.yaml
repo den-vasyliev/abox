@@ -26,6 +26,9 @@ spec:
   content: services of the demo cluster
   confidence: "1"
   status: active
+  # Required by the CRD. Fixed, so a reconcile changes nothing.
+  createdAt: "2026-12-09T00:00:00Z"
+  updatedAt: "2026-12-09T00:00:00Z"
   data:
     graph:
       bytes: {{ .Files.Get (printf "files/%s.graph.gob.gz" .Values.xrayMap) | b64enc }}
