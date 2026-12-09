@@ -1,0 +1,31 @@
+# The system prompts the agent seeds into memory.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alwayson-prompts
+  namespace: alwayson
+data:
+  reflection-system-prompt.md: |-
+{{ .Files.Get "files/reflection-system-prompt.md" | indent 4 }}
+  chat-system-prompt.md: |-
+{{ .Files.Get "files/chat-system-prompt.md" | indent 4 }}
+---
+# The service map of this cluster, which x-ray reads from the cell. Events of a
+# service that is not in it are dropped as noise. Source: alwayson/services.json,
+# built with `xray graph servicemap -label {{ .Values.xrayMap }}`.
+apiVersion: xray.triageagent.dev/v1
+kind: MemoryCell
+metadata:
+  name: map-{{ .Values.xrayMap }}
+  namespace: xray
+spec:
+  id: map-{{ .Values.xrayMap }}
+  kind: mental_map
+  subject: {{ .Values.xrayMap }}
+  title: {{ .Values.xrayMap }}
+  content: services of the demo cluster
+  confidence: "1"
+  status: active
+  data:
+    graph:
+      bytes: {{ .Files.Get (printf "files/%s.graph.gob.gz" .Values.xrayMap) | b64enc }}

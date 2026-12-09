@@ -37,6 +37,11 @@ spec:
             - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
             - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
             - --xray-map={{ .Values.xrayMap }}
+            # The agent itself: decision, reflection, chat and voice on Gemini.
+            - --gemini
+            - --gemini-auth=apikey
+            - --reflection-prompt-seed=/prompts/reflection-system-prompt.md
+            - --chat-prompt-seed=/prompts/chat-system-prompt.md
             {{- if .Values.durable.enabled }}
             - --temporal-address={{ .Values.durable.temporal }}
             - --otlp-endpoint={{ .Values.durable.traces.endpoint }}
@@ -49,13 +54,9 @@ spec:
             - --anthropic-service-account=$(ANTHROPIC_ACCOUNT)
             - --anthropic-workspace=$(ANTHROPIC_WORKSPACE)
             - --anthropic-egress-secret=ax-system/alwayson-anthropic
-            - --reasoning-interval={{ if .Values.durable.review }}{{ .Values.durable.reasoningInterval }}{{ else }}0{{ end }}
-            {{- if not .Values.durable.decisions }}
-            - --observe-quiet=720h
-            - --observe-max-wait=720h
-            {{- end }}
-            - --observe-min-gap={{ .Values.durable.observeMinGap }}
-            - --observe-escalate={{ .Values.durable.escalate }}
+            # The loops on Temporal; each pass is a sub-agent on ATE.
+            - --spot-reflection-interval={{ .Values.durable.reflectionInterval }}
+            - --reasoning-interval={{ .Values.durable.reasoningInterval }}
             - --watch-every={{ .Values.durable.watchEvery }}
             - --watch-for={{ .Values.durable.watchFor }}
             - --agent-task-template=/etc/alwayson-agent/task.yaml
@@ -67,6 +68,7 @@ spec:
             - --matrix-token-file=/matrix/as-token
             {{- end }}
           env:
+            - {name: GEMINI_API_KEY_FILE, value: /gemini/GEMINI_API_KEY}
             - {name: AX_SERVER, value: "{{ .Values.task.axServer }}"}
             {{- end }}
           envFrom:
@@ -102,6 +104,8 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - {name: gemini, mountPath: /gemini, readOnly: true}
+            - {name: prompts, mountPath: /prompts, readOnly: true}
             {{- if .Values.durable.enabled }}
             - {name: agent-task, mountPath: /etc/alwayson-agent, readOnly: true}
             - {name: kube, mountPath: /kube, readOnly: true}
@@ -116,6 +120,13 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: gemini
+          secret:
+            secretName: alwayson-gemini
+            defaultMode: 0440
+        - name: prompts
+          configMap:
+            name: alwayson-prompts
         {{- if .Values.durable.enabled }}
         - name: agent-task
           configMap:

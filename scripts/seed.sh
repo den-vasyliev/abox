@@ -27,6 +27,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 log() { echo "[$(date '+%H:%M:%S')] seed: $*"; }
 
+# A Codespaces secret is in the environment of a terminal, not of every shell.
+secrets_env=/workspaces/.codespaces/shared/.env-secrets
+if [ -z "${GEMINI_API_KEY:-}" ] && [ -r "$secrets_env" ]; then
+  value="$(sed -n 's/^GEMINI_API_KEY=//p' "$secrets_env")"
+  [ -n "$value" ] && GEMINI_API_KEY="$(printf '%s' "$value" | base64 -d)" && export GEMINI_API_KEY
+  unset value
+fi
+
 for bin in kubectl jq openssl curl; do
   command -v "$bin" >/dev/null || { echo "seed: $bin is required" >&2; exit 1; }
 done

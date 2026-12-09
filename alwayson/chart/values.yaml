@@ -1,8 +1,8 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:9dc7597706d8d42ccd0178352f8a77dca7e4ddd6edc37155575199332f7bc5cf
+  digest: sha256:35afee58a791db17d1d6e5906fc9d316c8c12061e617ee07b0465b853eb25cd7
 workspace: abox
-xrayMap: trial-triage-services
+xrayMap: abox-services
 pod:
   # In-cluster, with the pod's own x-ray key (Secret alwayson-xray).
   xrayURL: http://xray.xray.svc.cluster.local/mcp/t/alwayson
@@ -16,11 +16,11 @@ task:
   axServer: http://ax-server.ax-system.svc.cluster.local:8080
   # Through the gateway over HTTPS; the egress gateway adds the task's x-ray
   # key (Secret ax-system/alwayson-ate-xray), so the task never holds it.
-  xrayURL: https://agentgateway-external.agentgateway-system.svc.cluster.local/mcp/t/alwayson-ate
+  xrayURL: https://agentgateway-external.agentgateway-system.svc.cluster.local/mcp/t/alwayson
   xrayHost: agentgateway-external.agentgateway-system.svc.cluster.local
 durable:
-  # The pod leads: reflection, reasoning and RCA on Temporal (releases/temporal.yaml).
-  # Each job gets a spot: an AX Task running an ADK agent, removed when done.
+  # The pod leads: loops and investigations are jobs on Temporal (releases/temporal.yaml).
+  # Each job gets a spot: an AX Task running an ADK agent, kept suspended when done.
   enabled: true
   temporal: temporal.temporal.svc.cluster.local:7233
   # Spots reach Temporal through the gateway; the egress gateway adds the key.
@@ -29,15 +29,12 @@ durable:
   # Identity Federation (see scripts/seed.sh); the ids are not in this file.
   model: claude-haiku-5-5
   anthropicIssuer: https://alwayson.abox.internal
-  # The leader's decision loop: cluster events, one small model call, and only
-  # then a spot if the decision asks for one.
-  decisions: true
-  # The timed review by a spot. Off: it spends whether or not anything happened.
-  review: false
+  # The loops on Temporal. Each pass is a sub-agent on ATE: reflection looks for
+  # patterns in the issues that changed, reasoning builds knowledge from issues
+  # and patterns. Nothing changed, no sub-agent. 0 turns a loop off.
+  reflectionInterval: 10m
   reasoningInterval: 30m
-  observeMinGap: 15m
-  # A reflection may start an RCA, whose watch checks this often, this long.
-  escalate: true
+  # An investigation started by an issue watches it this often, this long.
   watchEvery: 5m
   watchFor: 30m
   # The leader and the spots talk in rooms on the messenger
@@ -57,4 +54,4 @@ durable:
   # the kubeconfig, with its token.
   allowTools:
     k8s: events_list,namespaces_list,nodes_top,pods_get,pods_list,pods_list_in_namespace,pods_log,pods_top,resources_get,resources_list
-    xray: recall,search_graph,search_graph_docs,get_graph_*,list_skills,get_skill
+    xray: recall,remember,search_graph,search_graph_docs,get_graph_*,list_skills,get_skill

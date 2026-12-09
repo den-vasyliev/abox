@@ -33,18 +33,19 @@ try:
         result = reply.get("result", reply.get("error", {}))
         return json.dumps(result), bool(result.get("isError")) or "error" in reply
 
-    for name, namespace, secret, labels in (
-            ("alwayson", "alwayson", "alwayson-xray", {}),
-            ("alwayson-ate", "ax-system", "alwayson-ate-xray", {"ax.io/credential": "true"})):
-        call("tenant_create", {"tenant": name})
-        out, failed = call("agent_create", {"agent": name, "tenants": [name]})
-        if failed:
-            out, failed = call("agent_rotate", {"agent": name})
-        key = re.search(r"xat_[A-Za-z0-9_-]+", out)
-        if failed or not key:
-            raise SystemExit(f"alwayson-xray: no key for {name}")
-        # agent_create does not grant the tenant by itself
-        call("agent_grant", {"agent": name, "tenant": name})
+    # One tenant: the leader and its sub-agents share the memory.
+    name = "alwayson"
+    call("tenant_create", {"tenant": name})
+    out, failed = call("agent_create", {"agent": name, "tenants": [name]})
+    if failed:
+        out, failed = call("agent_rotate", {"agent": name})
+    key = re.search(r"xat_[A-Za-z0-9_-]+", out)
+    if failed or not key:
+        raise SystemExit(f"alwayson-xray: no key for {name}")
+    # agent_create does not grant the tenant by itself
+    call("agent_grant", {"agent": name, "tenant": name})
+    for namespace, secret, labels in (("alwayson", "alwayson-xray", {}),
+                                      ("ax-system", "alwayson-ate-xray", {"ax.io/credential": "true"})):
         manifest = {"apiVersion": "v1", "kind": "Secret",
                     "metadata": {"name": secret, "namespace": namespace, "labels": labels},
                     "stringData": {"MCP_XRAY_TOKEN": key.group(0)}}

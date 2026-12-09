@@ -146,4 +146,28 @@ fi
 # AX CLI and AX Studio on this machine, on this cluster.
 bash "${SCRIPT_DIR}/ax.sh" || log "WARNING: AX Studio did not start; run 'make studio'"
 
+# alwayson's memory keys. x-ray prints its admin token once, at its first start;
+# it is read from the log here and not printed.
+log "Waiting for x-ray and alwayson, then making alwayson's memory keys..."
+if kubectl -n xray wait --for=create deploy/xray --timeout=15m \
+   && kubectl -n xray rollout status deploy/xray --timeout=10m \
+   && kubectl -n alwayson wait --for=create deploy/alwayson --timeout=20m; then
+  # The agent starts on a settled cluster: the warnings of the bootstrap itself
+  # would otherwise become its first issues.
+  kubectl wait helmrelease --all -A --for=condition=Ready --timeout=20m || log "WARNING: not every release is ready"
+  kubectl delete events -A --all >/dev/null 2>&1 || true
+  XRAY_ADMIN_TOKEN="$(kubectl -n xray logs deploy/xray -c xray | grep -A4 'no working admin' | grep -oE 'xat_[A-Za-z0-9_-]+' | head -1 || true)"
+  if [[ -n "${XRAY_ADMIN_TOKEN}" ]]; then
+    XRAY_ADMIN_TOKEN="${XRAY_ADMIN_TOKEN}" bash "${SCRIPT_DIR}/alwayson-xray.sh" \
+      || log "WARNING: memory keys not made; run XRAY_ADMIN_TOKEN=... make alwayson-xray"
+  else
+    log "x-ray did not print an admin token: its keys exist already"
+  fi
+  unset XRAY_ADMIN_TOKEN
+else
+  log "WARNING: x-ray or alwayson did not come up; run XRAY_ADMIN_TOKEN=... make alwayson-xray later"
+fi
+
+python3 "${SCRIPT_DIR}/matrix-clean.py" || log "WARNING: chat not tidied; run python3 scripts/matrix-clean.py"
+
 log "=== setup complete ==="

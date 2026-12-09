@@ -1,0 +1,349 @@
+{
+ "entries": [
+  {
+   "name": "demo-web",
+   "kind": "service",
+   "description": "The demo application used to try out triage: a web server.",
+   "tier": 1,
+   "domain": "default",
+   "calls": [],
+   "attrs": {
+    "namespace": "default",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "alwayson",
+   "kind": "service",
+   "description": "The triage agent: watches events, decides, chats, starts sub-agents.",
+   "tier": 1,
+   "domain": "alwayson",
+   "calls": [
+    "xray",
+    "temporal",
+    "ax-server",
+    "ego",
+    "continuwuity"
+   ],
+   "attrs": {
+    "namespace": "alwayson",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "xray",
+   "kind": "service",
+   "description": "Memory and service map of the triage agent.",
+   "tier": 1,
+   "domain": "xray",
+   "calls": [],
+   "attrs": {
+    "namespace": "xray",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "temporal",
+   "kind": "service",
+   "description": "Durable jobs and loops of the triage agent.",
+   "tier": 1,
+   "domain": "temporal",
+   "calls": [],
+   "attrs": {
+    "namespace": "temporal",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "ax-server",
+   "kind": "service",
+   "description": "Creates and runs agent tasks.",
+   "tier": 1,
+   "domain": "ax-system",
+   "calls": [
+    "ax-postgres",
+    "ate-api-server"
+   ],
+   "attrs": {
+    "namespace": "ax-system",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "ax-postgres",
+   "kind": "service",
+   "description": "Database of ax-server.",
+   "tier": 1,
+   "domain": "ax-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ax-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "ax-pool",
+   "kind": "service",
+   "description": "Workers that sub-agents run on.",
+   "tier": 2,
+   "domain": "default",
+   "calls": [
+    "atenet-egress"
+   ],
+   "attrs": {
+    "namespace": "default",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "ate-api-server",
+   "kind": "service",
+   "description": "Agent Substrate control plane API.",
+   "tier": 1,
+   "domain": "ate-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "ate-controller",
+   "kind": "service",
+   "description": "Agent Substrate controller.",
+   "tier": 2,
+   "domain": "ate-system",
+   "calls": [
+    "ate-api-server"
+   ],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "ate-idp-server",
+   "kind": "service",
+   "description": "Agent Substrate identity provider.",
+   "tier": 2,
+   "domain": "ate-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "atelet",
+   "kind": "service",
+   "description": "Agent Substrate node agent.",
+   "tier": 2,
+   "domain": "ate-system",
+   "calls": [
+    "ate-api-server"
+   ],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "atenet-router",
+   "kind": "service",
+   "description": "Routes requests to agent actors.",
+   "tier": 2,
+   "domain": "ate-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "atenet-egress",
+   "kind": "service",
+   "description": "Egress gateway of agent actors.",
+   "tier": 2,
+   "domain": "ate-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "k8s-credential-provider",
+   "kind": "service",
+   "description": "Hands Kubernetes secrets to the egress gateway.",
+   "tier": 3,
+   "domain": "ate-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "rustfs",
+   "kind": "service",
+   "description": "Object storage for actor snapshots.",
+   "tier": 3,
+   "domain": "ate-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "ate-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "agentgateway",
+   "kind": "service",
+   "description": "Gateway in front of the cluster services.",
+   "tier": 1,
+   "domain": "agentgateway-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "agentgateway-system",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "agentgateway-external",
+   "kind": "service",
+   "description": "External listener of the gateway.",
+   "tier": 2,
+   "domain": "agentgateway-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "agentgateway-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "continuwuity",
+   "kind": "service",
+   "description": "Matrix server: the chat bus between the leader, sub-agents and the operator.",
+   "tier": 2,
+   "domain": "matrix",
+   "calls": [],
+   "attrs": {
+    "namespace": "matrix",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "cinny",
+   "kind": "service",
+   "description": "Web chat client.",
+   "tier": 3,
+   "domain": "matrix",
+   "calls": [
+    "continuwuity"
+   ],
+   "attrs": {
+    "namespace": "matrix",
+    "blast_radius": "0.1"
+   }
+  },
+  {
+   "name": "ego",
+   "kind": "service",
+   "description": "Traces and token counts; the agent spends nothing without it.",
+   "tier": 1,
+   "domain": "ego",
+   "calls": [],
+   "attrs": {
+    "namespace": "ego",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "coredns",
+   "kind": "service",
+   "description": "Cluster DNS.",
+   "tier": 0,
+   "domain": "kube-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "kube-system",
+    "blast_radius": "0.6"
+   }
+  },
+  {
+   "name": "source-controller",
+   "kind": "service",
+   "description": "Flux: fetches releases.",
+   "tier": 2,
+   "domain": "flux-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "flux-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "helm-controller",
+   "kind": "service",
+   "description": "Flux: applies Helm releases.",
+   "tier": 2,
+   "domain": "flux-system",
+   "calls": [
+    "source-controller"
+   ],
+   "attrs": {
+    "namespace": "flux-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "kustomize-controller",
+   "kind": "service",
+   "description": "Flux: applies manifests.",
+   "tier": 2,
+   "domain": "flux-system",
+   "calls": [
+    "source-controller"
+   ],
+   "attrs": {
+    "namespace": "flux-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "flux-operator",
+   "kind": "service",
+   "description": "Installs Flux.",
+   "tier": 3,
+   "domain": "flux-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "flux-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "podcertificate-controller",
+   "kind": "service",
+   "description": "Issues pod certificates.",
+   "tier": 3,
+   "domain": "podcertificate-controller-system",
+   "calls": [],
+   "attrs": {
+    "namespace": "podcertificate-controller-system",
+    "blast_radius": "0.3"
+   }
+  },
+  {
+   "name": "kagent-controller",
+   "kind": "service",
+   "description": "kagent controller.",
+   "tier": 3,
+   "domain": "kagent",
+   "calls": [],
+   "attrs": {
+    "namespace": "kagent",
+    "blast_radius": "0.1"
+   }
+  }
+ ]
+}
