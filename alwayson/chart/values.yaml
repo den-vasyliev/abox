@@ -1,8 +1,11 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:35afee58a791db17d1d6e5906fc9d316c8c12061e617ee07b0465b853eb25cd7
+  digest: sha256:df246820aa045abb602dd2f8421e2556c3f437c36b1963ae5bef5266873a5535
 workspace: abox
 xrayMap: abox-services
+# Where the notes of the x-ray tenant "alwayson" are searched. The default,
+# "session", is the map of a server without tenants.
+xrayMemoryMap: mem.alwayson
 pod:
   # In-cluster, with the pod's own x-ray key (Secret alwayson-xray).
   xrayURL: http://xray.xray.svc.cluster.local/mcp/t/alwayson

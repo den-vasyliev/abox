@@ -263,7 +263,9 @@ fi
 # (@alwayson, token in alwayson/alwayson-matrix) and the spots (@spot-*, token
 # in ax-system/alwayson-matrix-spots, which the egress gateway adds to a spot's
 # calls). The spots' token cannot act as the leader or the operator.
-# Tokens that exist are kept.
+# The first user becomes the server's admin and sits in #admins for good, so it
+# is "keeper", whose password is kept nowhere: the operator sees only the
+# agent's rooms. Tokens that exist are kept.
 keep() { # namespace secret key file
   have "$1" "$2" && kubectl -n "$1" get secret "$2" -o go-template="{{index .data \"$3\"}}" | base64 -d > "$4" && [ -s "$4" ]
 }
@@ -286,6 +288,7 @@ allow_announcements_check = false
 new_user_displayname_suffix = ""
 admin_execute_errors_ignore = true
 admin_execute = [
+  "users create-user keeper $(openssl rand -hex 32)",
   "users create-user operator $(cat "$tmp/operator-password")",
   '''appservices register
 \`\`\`

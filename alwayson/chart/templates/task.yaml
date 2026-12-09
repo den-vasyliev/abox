@@ -82,6 +82,7 @@ spec:
                 - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml
                 - --mcp-server=gh=cmd:github-mcp-server stdio --read-only
                 - --xray-map={{ .Values.xrayMap }}
+                - --xray-memory-map={{ .Values.xrayMemoryMap }}
                 env:
                 - {name: GEMINI_API_KEY, value: replaced-by-egress}
                 - {name: MCP_XRAY_TOKEN, value: replaced-by-egress}
