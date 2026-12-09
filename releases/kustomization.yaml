@@ -9,6 +9,7 @@ resources:
   - ego.yaml
   - xray.yaml
   - ax.yaml
+  - application.yaml
   - alwayson.yaml
   - temporal.yaml
   - matrix.yaml

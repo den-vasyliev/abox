@@ -11,6 +11,7 @@ help:
 	@echo "  alwayson-xray  - Give alwayson its x-ray keys (XRAY_ADMIN_TOKEN=...)"
 	@echo "  alwayson-publish - Build and push the alwayson image and chart"
 	@echo "  studio     - Install the AX CLI and AX Studio and (re)start Studio on :8080"
+	@echo "  demo       - Break demo-web (Deployment + Application); demo-fix repairs it, demo-down removes it"
 
 run:
 	@bash scripts/setup.sh
@@ -36,7 +37,7 @@ alwayson-xray:
 # Publishes ghcr.io/triageagent-dev/alwayson and charts/alwayson. Needs
 # docker and helm signed in to ghcr.io. Bump VERSION for a new release, then
 # alwayson/chart (version, image digest) and releases/alwayson.yaml.
-VERSION      ?= 0.12.5
+VERSION      ?= 0.13.1
 ALWAYSON_SRC ?= https://github.com/triageagent-dev/alwayson.git\#feat/temporal-demo
 alwayson-publish:
 	docker build --platform linux/amd64 --build-context alwayson=$(ALWAYSON_SRC) -t ghcr.io/triageagent-dev/alwayson:$(VERSION) alwayson/image
@@ -67,7 +68,17 @@ push:
 studio:
 	@bash scripts/ax.sh
 
-.PHONY: alwayson-xray alwayson-publish studio
+# The demo (alwayson/demo/demo-web.yaml): break it, fix it, remove it.
+demo:
+	kubectl apply -f alwayson/demo/demo-web.yaml
+
+demo-fix:
+	kubectl -n default set image deployment/demo-web nginx=nginx:1.27
+
+demo-down:
+	kubectl delete -f alwayson/demo/demo-web.yaml --ignore-not-found
+
+.PHONY: alwayson-xray alwayson-publish studio demo demo-fix demo-down
 
 # Open every page of the demo (run in the codespace).
 ui:

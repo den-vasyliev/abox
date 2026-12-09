@@ -1,7 +1,10 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:3d9e5edfdad68978ad104d8a45cbf489113dea052951311645345ec22653fd7a
+  digest: sha256:b72f3ee632b1d00afb456bafaed7537a1581a0a02b9c8adaaa2f3d94efc200b1
 workspace: abox
+# Watch Applications (releases/application.yaml): a workload that is Ready
+# again closes its issues, which Warning events alone never could.
+watchApplications: true
 xrayMap: abox-services
 # Where the notes of the x-ray tenant "alwayson" are searched. The default,
 # "session", is the map of a server without tenants.

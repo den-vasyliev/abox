@@ -1,0 +1,39 @@
+# The demo: a Deployment that cannot start (the image tag does not exist) and
+# the Application that groups it. The Application controller sets Ready=False
+# at once and Ready=True again when the Deployment is healthy; alwayson sees both.
+#   make demo        break it
+#   make demo-fix    give it a tag that exists: the issue closes by itself
+#   make demo-down   remove both
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-web
+  namespace: default
+  labels:
+    app: demo-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo-web
+  template:
+    metadata:
+      labels:
+        app: demo-web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:no-such-tag
+---
+apiVersion: app.k8s.io/v1beta1
+kind: Application
+metadata:
+  name: demo-web
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: demo-web
+  componentKinds:
+    - group: apps
+      kind: Deployment

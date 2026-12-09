@@ -1,0 +1,59 @@
+# The Application controller (github.com/den-vasyliev/application): groups
+# workloads into an Application (app.k8s.io) and sets its Ready condition from
+# their health. A Warning event says something broke and nothing says it
+# recovered; Ready going back to True is that signal. alwayson watches
+# Applications (--watch-applications) and closes the issues of an Application
+# that is Ready again.
+#
+# The chart is the one in the project's repository, as it is; the image is the
+# project's own, public on ghcr.io. The CRD comes with the chart (crds/).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: application
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: application
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://github.com/den-vasyliev/application
+  ref:
+    tag: v1.4.6
+  ignore: |
+    /*
+    !/charts/
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: application
+  namespace: application
+spec:
+  interval: 1h
+  timeout: 10m
+  releaseName: app-controller
+  chart:
+    spec:
+      chart: ./charts/app-controller
+      sourceRef:
+        kind: GitRepository
+        name: application
+        namespace: flux-system
+  values:
+    image:
+      repository: ghcr.io/den-vasyliev/application
+      # ko tags have no "v": the chart would otherwise ask for v1.4.5.
+      tag: "1.4.6"
+    # Ready after 10 s of stable health (30 s by default), so a demo's recovery
+    # shows within a short wait.
+    stabilizationPeriod: 10
+    syncPeriod: 60
+  install:
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1

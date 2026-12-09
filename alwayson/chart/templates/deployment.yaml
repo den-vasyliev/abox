@@ -43,6 +43,12 @@ spec:
             - --gemini-auth=apikey
             - --reflection-prompt-seed=/prompts/reflection-system-prompt.md
             - --chat-prompt-seed=/prompts/chat-system-prompt.md
+            # The agent's own reflection may close an issue it sees gone.
+            - --reflection-issue-actions
+            {{- if .Values.watchApplications }}
+            # Applications (app.k8s.io): Ready again closes the issues of its components.
+            - --watch-applications
+            {{- end }}
             {{- if .Values.durable.enabled }}
             - --temporal-address={{ .Values.durable.temporal }}
             - --otlp-endpoint={{ .Values.durable.traces.endpoint }}
