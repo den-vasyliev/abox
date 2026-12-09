@@ -41,7 +41,7 @@ spec:
   chart:
     spec:
       chart: ego
-      version: "0.8.3"
+      version: "0.10.3"
       sourceRef:
         kind: HelmRepository
         name: triageagent
@@ -62,3 +62,43 @@ spec:
       enabled: true
       secret: ego-otlp-token
       key: OTLP_TOKEN
+---
+# The spots' way in for traces: HTTPS on the in-cluster gateway. A spot sends
+# x-ego-token (its egress gateway fills it in), which becomes ego's bearer.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ego-otlp-https
+  namespace: ego
+spec:
+  parentRefs:
+    - name: agentgateway-external
+      namespace: agentgateway-system
+      sectionName: https
+  hostnames:
+    - agentgateway-external.agentgateway-system.svc.cluster.local
+  rules:
+    - matches:
+        - path: {type: Exact, value: /v1/traces}
+          headers:
+            - {type: RegularExpression, name: x-ego-token, value: ".+"}
+      backendRefs:
+        - name: ego
+          port: 4318
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: ego-otlp-https
+  namespace: ego
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ego-otlp-https
+  traffic:
+    transformation:
+      request:
+        set:
+          - {name: authorization, value: '"Bearer " + request.headers["x-ego-token"]'}
+        remove: [x-ego-token]

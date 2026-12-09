@@ -109,6 +109,7 @@ spec:
                       - {header: x-temporal-key, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-temporal/TEMPORAL_API_KEY"}
                       # Spots talk in the leader's rooms; this token can only act as a spot.
                       - {header: x-matrix-token, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-matrix-spots/MATRIX_TOKEN"}
+                      - {header: x-ego-token, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-ego/OTLP_TOKEN"}
                 - https:
                     hostnames: [generativelanguage.googleapis.com]
                     effects:
@@ -123,6 +124,7 @@ spec:
               ax apply -f /tmp/agent-gateway.yaml || { ax delete gateway alwayson-agent; sleep 10; ax apply -f /tmp/agent-gateway.yaml; }
               {{- end }}
               ax delete task {{ .Values.task.name }} >/dev/null 2>&1 || true
+              {{- if .Values.task.standing }}
               # a deleted task takes a moment to go away
               for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 ax apply -f /tmp/task.yaml && break
@@ -133,6 +135,7 @@ spec:
                 sleep 10
               done
               exit 1
+              {{- end }}
           volumeMounts:
             - {name: kube, mountPath: /kube, readOnly: true}
             - {name: tmp, mountPath: /tmp}

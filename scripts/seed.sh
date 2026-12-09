@@ -151,6 +151,13 @@ else
   kubectl -n ego create secret generic ego-otlp-token --from-file=OTLP_TOKEN="$tmp/otlp"
   log "made ego-otlp-token"
 fi
+# The same token for the leader, and for the egress gateway that adds it to a
+# spot's traces. Without it alwayson calls no model.
+for ns in alwayson ax-system; do
+  kubectl -n ego get secret ego-otlp-token -o json \
+    | jq --arg ns "$ns" '{apiVersion, kind, type, data, metadata: {name: "alwayson-ego", namespace: $ns, labels: {"ax.io/credential": "true"}}}' \
+    | kubectl apply -f - >/dev/null
+done
 
 # AX's database password: made once, for the same reason as the ones above.
 if have ax-system ax-postgres; then

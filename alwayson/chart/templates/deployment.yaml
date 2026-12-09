@@ -31,8 +31,6 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - --log-format=json
-            - --gemini
-            - --gemini-auth=apikey
             - --workspace={{ .Values.workspace }}
             - --mcp-listen=:8090
             - --mcp-server=xray={{ .Values.pod.xrayURL }}
@@ -41,6 +39,8 @@ spec:
             - --xray-map={{ .Values.xrayMap }}
             {{- if .Values.durable.enabled }}
             - --temporal-address={{ .Values.durable.temporal }}
+            - --otlp-endpoint={{ .Values.durable.traces.endpoint }}
+            - --otlp-token-file=/ego/OTLP_TOKEN
             - --reasoning-interval={{ .Values.durable.reasoningInterval }}
             - --observe-min-gap={{ .Values.durable.observeMinGap }}
             - --observe-escalate={{ .Values.durable.escalate }}
@@ -93,6 +93,9 @@ spec:
             {{- if .Values.durable.enabled }}
             - {name: agent-task, mountPath: /etc/alwayson-agent, readOnly: true}
             - {name: kube, mountPath: /kube, readOnly: true}
+            {{- if .Values.durable.enabled }}
+            - {name: ego, mountPath: /ego, readOnly: true}
+            {{- end }}
             {{- if .Values.durable.matrix.url }}
             - {name: matrix, mountPath: /matrix, readOnly: true}
             {{- end }}
@@ -108,6 +111,12 @@ spec:
           secret:
             secretName: alwayson-actor-token
             defaultMode: 0440
+        {{- if .Values.durable.enabled }}
+        - name: ego
+          secret:
+            secretName: alwayson-ego
+            defaultMode: 0440
+        {{- end }}
         {{- if .Values.durable.matrix.url }}
         - name: matrix
           secret:
