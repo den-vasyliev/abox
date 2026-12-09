@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:236854ea4f53e97d20c3e1da7a84d0eb3f2ffd8315d726030dab8e46c54ceed6
+  digest: sha256:9dc7597706d8d42ccd0178352f8a77dca7e4ddd6edc37155575199332f7bc5cf
 workspace: abox
 xrayMap: trial-triage-services
 pod:
@@ -29,9 +29,11 @@ durable:
   # Identity Federation (see scripts/seed.sh); the ids are not in this file.
   model: claude-haiku-5-5
   anthropicIssuer: https://alwayson.abox.internal
-  # The automatic loops (reflection on events, the timed review). Off: they are
-  # the main spend. Asking in the team room works either way.
-  loops: false
+  # The leader's decision loop: cluster events, one small model call, and only
+  # then a spot if the decision asks for one.
+  decisions: true
+  # The timed review by a spot. Off: it spends whether or not anything happened.
+  review: false
   reasoningInterval: 30m
   observeMinGap: 15m
   # A reflection may start an RCA, whose watch checks this often, this long.

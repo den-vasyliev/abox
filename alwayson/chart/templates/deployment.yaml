@@ -49,10 +49,8 @@ spec:
             - --anthropic-service-account=$(ANTHROPIC_ACCOUNT)
             - --anthropic-workspace=$(ANTHROPIC_WORKSPACE)
             - --anthropic-egress-secret=ax-system/alwayson-anthropic
-            {{- if .Values.durable.loops }}
-            - --reasoning-interval={{ .Values.durable.reasoningInterval }}
-            {{- else }}
-            - --reasoning-interval=0
+            - --reasoning-interval={{ if .Values.durable.review }}{{ .Values.durable.reasoningInterval }}{{ else }}0{{ end }}
+            {{- if not .Values.durable.decisions }}
             - --observe-quiet=720h
             - --observe-max-wait=720h
             {{- end }}
