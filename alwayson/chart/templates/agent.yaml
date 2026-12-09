@@ -26,7 +26,8 @@ data:
       - --temporal-tls
       - --temporal-key-header=x-temporal-key
       - --temporal-agent-queue=__NAME__
-      - --matrix-url={{ .Values.durable.matrix.url }}
+      - --matrix-url={{ .Values.durable.matrix.agentURL }}
+      - --matrix-token-header=x-matrix-token
       - --matrix-server-name={{ .Values.durable.matrix.serverName }}
       - --mcp-server=xray={{ .Values.task.xrayURL }}
       - --mcp-server=k8s=cmd:kubernetes-mcp-server --config /etc/alwayson/k8s-mcp.toml

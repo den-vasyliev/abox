@@ -98,14 +98,6 @@ spec:
               metadata: {name: alwayson-agent, atespace: default}
               spec:
                 egress:
-                # Spots talk in the leader's rooms. The token can only act as a
-                # spot user (Secret ax-system/alwayson-matrix-spots).
-                - http:
-                    hostnames: [{{ .Values.durable.matrix.host }}]
-                    ports: {numbers: [6167]}
-                    effects:
-                      replaceHeaders:
-                      - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-matrix-spots/MATRIX_TOKEN"}
                 - tlsPassthrough:
                     hostnames: [kubernetes.default.svc.cluster.local]
                     ports: {numbers: [443]}
@@ -115,6 +107,8 @@ spec:
                       replaceHeaders:
                       - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-ate-xray/MCP_XRAY_TOKEN"}
                       - {header: x-temporal-key, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-temporal/TEMPORAL_API_KEY"}
+                      # Spots talk in the leader's rooms; this token can only act as a spot.
+                      - {header: x-matrix-token, credentialUri: "ate-secret://k8s.io/default/ax-system/alwayson-matrix-spots/MATRIX_TOKEN"}
                 - https:
                     hostnames: [generativelanguage.googleapis.com]
                     effects:

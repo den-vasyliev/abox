@@ -76,9 +76,9 @@ spec:
           requests:
             storage: 1Gi
 ---
-# Only the leader (namespace alwayson) and the spots, through Substrate's egress
-# gateway (ate-system), may talk to the server. A port-forward is not subject to
-# this.
+# Only the leader (namespace alwayson) and the spots, through the in-cluster
+# gateway (agentgateway-system), may talk to the server. A port-forward is not
+# subject to this.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -96,7 +96,7 @@ spec:
               kubernetes.io/metadata.name: alwayson
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ate-system
+              kubernetes.io/metadata.name: agentgateway-system
       ports:
         - port: 6167
 ---
@@ -155,3 +155,43 @@ spec:
         - name: config
           configMap:
             name: cinny
+---
+# The spots' way in: HTTPS on the in-cluster gateway. A spot sends x-matrix-token
+# (its egress gateway fills it in); without that header there is no route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: matrix-https
+  namespace: matrix
+spec:
+  parentRefs:
+    - name: agentgateway-external
+      namespace: agentgateway-system
+      sectionName: https
+  hostnames:
+    - agentgateway-external.agentgateway-system.svc.cluster.local
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /_matrix/client}
+          headers:
+            - {type: RegularExpression, name: x-matrix-token, value: ".+"}
+      backendRefs:
+        - name: matrix
+          port: 6167
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: matrix-https
+  namespace: matrix
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: matrix-https
+  traffic:
+    transformation:
+      request:
+        set:
+          - {name: authorization, value: '"Bearer " + request.headers["x-matrix-token"]'}
+        remove: [x-matrix-token]

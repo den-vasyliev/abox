@@ -1,5 +1,5 @@
 apiVersion: v2
 name: alwayson
 description: alwayson as a Deployment and as an AX Task on Agent Substrate
-version: 0.8.0
-appVersion: "0.8.0"
+version: 0.8.1
+appVersion: "0.8.1"

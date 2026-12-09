@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:152a2c5b9784e3ce830b690a30218eaa8a6a3ac697b84b3f56297187497dca6e
+  digest: sha256:fb53823ba24b540b14a815dd1c12a8a127e476bc940433cb616e6578fa240fc5
 workspace: abox
 xrayMap: trial-triage-services
 pod:
@@ -33,7 +33,8 @@ durable:
   # is added by the egress gateway.
   matrix:
     url: http://matrix.matrix.svc.cluster.local:6167
-    host: matrix.matrix.svc.cluster.local
+    # Spots come in through the gateway over HTTPS.
+    agentURL: https://agentgateway-external.agentgateway-system.svc.cluster.local
     serverName: abox.local
   # Tools a spot offers the model. Not k8s configuration_view: it returns
   # the kubeconfig, with its token.
