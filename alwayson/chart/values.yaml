@@ -25,6 +25,9 @@ durable:
   temporal: temporal.temporal.svc.cluster.local:7233
   # Spots reach Temporal through the gateway; the egress gateway adds the key.
   agentTemporal: agentgateway-external.agentgateway-system.svc.cluster.local:443
+  # The automatic loops (reflection on events, the timed review). Off: they are
+  # the main spend. Asking in the team room works either way.
+  loops: false
   reasoningInterval: 30m
   observeMinGap: 15m
   # A reflection may start an RCA, whose watch checks this often, this long.

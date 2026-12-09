@@ -41,7 +41,13 @@ spec:
             - --temporal-address={{ .Values.durable.temporal }}
             - --otlp-endpoint={{ .Values.durable.traces.endpoint }}
             - --otlp-token-file=/ego/OTLP_TOKEN
+            {{- if .Values.durable.loops }}
             - --reasoning-interval={{ .Values.durable.reasoningInterval }}
+            {{- else }}
+            - --reasoning-interval=0
+            - --observe-quiet=720h
+            - --observe-max-wait=720h
+            {{- end }}
             - --observe-min-gap={{ .Values.durable.observeMinGap }}
             - --observe-escalate={{ .Values.durable.escalate }}
             - --watch-every={{ .Values.durable.watchEvery }}

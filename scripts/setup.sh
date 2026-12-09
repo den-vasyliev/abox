@@ -67,6 +67,12 @@ alias tf=tofu
 alias k=kubectl
 EOF
 
+# In a Codespace, / is small and /tmp is large: keep Docker's data there, and
+# clear the ACL on /tmp that would stop non-root images from starting.
+log "Moving Docker to /tmp..."
+bash "${SCRIPT_DIR}/docker-tmp.sh"
+bash "${SCRIPT_DIR}/fix-docker-acl.sh"
+
 # Repair nested-Docker egress before anything tries to pull an image. See
 # scripts/fix-egress.sh for why Codespaces needs this.
 log "Checking Docker egress..."
@@ -77,6 +83,31 @@ log "Running tofu init..."
 cd bootstrap
 tofu init
 log "tofu init done"
+
+# A Codespace restart wipes Docker's data-root -- it lives under /tmp -- and
+# takes the kind cluster with it, while the OpenTofu state still describes one.
+# The three Kubernetes providers are configured from terraform_data.cluster.output,
+# so the first refresh dials an API server that is gone and the plan dies before
+# it can rebuild anything:
+#
+#   Error: Get "https://127.0.0.1:33713/api/v1/namespaces/flux-operator-bootstrap":
+#   dial tcp 127.0.0.1:33713: connect: connection refused
+#
+# If state names a cluster kind no longer has, the state is describing something
+# that does not exist. Drop it and let the apply build from nothing; there is
+# nothing to orphan.
+# command -v kind first: without it "kind get clusters" fails and every cluster
+# looks absent, which would prune the state of a perfectly healthy one.
+if command -v kind >/dev/null 2>&1 \
+   && tofu state list >/dev/null 2>&1 \
+   && tofu state list 2>/dev/null | grep -qx 'terraform_data.cluster' \
+   && ! kind get clusters 2>/dev/null | grep -qxF "${CLUSTER_NAME:-abox}"; then
+  log "state describes cluster '${CLUSTER_NAME:-abox}', kind has no such cluster -- pruning stale state"
+  for addr in $(tofu state list 2>/dev/null); do
+    tofu state rm "${addr}" >/dev/null 2>&1 || log "could not remove ${addr} from state"
+  done
+  log "stale state pruned"
+fi
 
 log "Running tofu apply..."
 tofu apply -auto-approve
