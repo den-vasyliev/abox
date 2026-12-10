@@ -77,6 +77,8 @@ spec:
         budget:
           judgeTokensPerDay: 300000
           jevCallsPerDay: 0
+        # A demo has few sessions: three are enough to judge a correction.
+        detector: {window: 6h, baseline: 168h, minSamples: 3, minDrop: 0.1}
         # The judge is not the model it grades.
         profiles:
           - kind: "spot_*"
@@ -88,7 +90,9 @@ spec:
       findings:
         every: 10m
         minSessions: 3
-        verifyWithin: 2h
+        # A correction still short of minSamples when this runs out counts as
+        # failed, so it is long.
+        verifyWithin: 24h
 ---
 # The spots' way in for traces: HTTPS on the in-cluster gateway. A spot sends
 # x-ego-token (its egress gateway fills it in), which becomes ego's bearer.
