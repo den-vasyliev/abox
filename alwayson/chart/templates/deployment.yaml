@@ -66,6 +66,10 @@ spec:
             - --reasoning-interval={{ .Values.durable.reasoningInterval }}
             - --watch-every={{ .Values.durable.watchEvery }}
             - --watch-for={{ .Values.durable.watchFor }}
+            # Self-correction: ego's verdicts become rules in the agents' instructions.
+            - --rsi-mode={{ .Values.durable.rsi.mode }}
+            - --rsi-interval={{ .Values.durable.rsi.interval }}
+            - --ego-mcp-url={{ .Values.durable.rsi.egoURL }}
             - --agent-task-template=/etc/alwayson-agent/task.yaml
             - --agent-kube-token=/kube/token
             - --agent-kube-ca=/kube/ca.crt
@@ -77,6 +81,10 @@ spec:
           env:
             - {name: GEMINI_API_KEY_FILE, value: /gemini/GEMINI_API_KEY}
             - {name: AX_SERVER, value: "{{ .Values.task.axServer }}"}
+            {{- if .Values.durable.traces.captureContent }}
+            # Prompts, answers and tool results go on the spans, for ego to score.
+            - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}
+            {{- end }}
             {{- end }}
           envFrom:
             - configMapRef:

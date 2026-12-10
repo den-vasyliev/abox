@@ -231,6 +231,11 @@ alwayson_secret alwayson-gemini GEMINI_API_KEY
 alwayson_secret alwayson-xray   MCP_XRAY_TOKEN
 alwayson_secret alwayson-github GITHUB_PERSONAL_ACCESS_TOKEN
 
+# ego's judge reads the same model key (releases/ego.yaml).
+kubectl -n alwayson get secret alwayson-gemini -o json \
+  | jq '{apiVersion, kind, type, data, metadata: {name: "ego-judge", namespace: "ego"}}' \
+  | kubectl apply -f - >/dev/null
+
 # The keys the egress gateway adds for the alwayson AX Task: copies in
 # ax-system, labelled so Substrate may hand them out.
 for s in alwayson-gemini alwayson-github; do

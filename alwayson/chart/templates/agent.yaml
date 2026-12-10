@@ -44,4 +44,7 @@ data:
       - {name: KUBE_TOKEN, value: "__KUBE_TOKEN__"}
       - {name: KUBE_CA_DATA, value: "__KUBE_CA_DATA__"}
       - {name: SSL_CERT_FILE, value: /run/ate/egress-trust-bundle/trust-bundle.pem}
+      {{- if .Values.durable.traces.captureContent }}
+      - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}
+      {{- end }}
 {{- end }}

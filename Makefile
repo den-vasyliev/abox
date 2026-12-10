@@ -37,7 +37,7 @@ alwayson-xray:
 # Publishes ghcr.io/triageagent-dev/alwayson and charts/alwayson. Needs
 # docker and helm signed in to ghcr.io. Bump VERSION for a new release, then
 # alwayson/chart (version, image digest) and releases/alwayson.yaml.
-VERSION      ?= 0.13.2
+VERSION      ?= 0.14.0
 ALWAYSON_SRC ?= https://github.com/triageagent-dev/alwayson.git\#feat/temporal-demo
 alwayson-publish:
 	docker build --platform linux/amd64 --build-context alwayson=$(ALWAYSON_SRC) -t ghcr.io/triageagent-dev/alwayson:$(VERSION) alwayson/image
@@ -78,7 +78,23 @@ demo-fix:
 demo-down:
 	kubectl delete -f alwayson/demo/demo-web.yaml --ignore-not-found
 
-.PHONY: alwayson-xray alwayson-publish studio demo demo-fix demo-down
+# Self-correction (alwayson --rsi-mode): run a pass now, list the rules, and
+# approve or reject a proposed one (make rsi-approve ID=r1).
+RSI = kubectl -n temporal exec deploy/temporal -- temporal workflow
+
+rsi:
+	$(RSI) signal -w alwayson-rsi-loop --name now
+
+rsi-rules:
+	$(RSI) query -w alwayson-rsi-loop --name rules
+
+rsi-approve:
+	$(RSI) signal -w alwayson-rsi-loop --name decide --input '{"ID":"$(ID)","Approve":true}'
+
+rsi-reject:
+	$(RSI) signal -w alwayson-rsi-loop --name decide --input '{"ID":"$(ID)","Approve":false}'
+
+.PHONY: alwayson-xray alwayson-publish studio demo demo-fix demo-down rsi rsi-rules rsi-approve rsi-reject
 
 # Open every page of the demo (run in the codespace).
 ui:

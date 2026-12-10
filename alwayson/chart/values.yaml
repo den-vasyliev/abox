@@ -56,6 +56,17 @@ durable:
   traces:
     endpoint: http://ego.ego.svc.cluster.local:4318
     agentEndpoint: https://agentgateway-external.agentgateway-system.svc.cluster.local
+    # Send prompts, answers and tool results with the traces. ego needs them to
+    # show a turn's conversation and to score it; it redacts credentials before
+    # a judge model reads them.
+    captureContent: true
+  # Self-correction: a loop on Temporal reads ego's findings and repeated tool
+  # failures, has a sub-agent propose one rule, and removes it again if it did
+  # not help. off, propose (a person approves each rule: make rsi-approve) or apply.
+  rsi:
+    mode: propose
+    interval: 15m
+    egoURL: http://ego.ego.svc.cluster.local:8001/mcp
   # Tools a spot offers the model. Not k8s configuration_view: it returns
   # the kubeconfig, with its token.
   allowTools:

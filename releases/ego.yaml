@@ -1,6 +1,8 @@
 # ego: scores agents from their OpenTelemetry traces (evaluations, findings,
 # the ego MCP tools). The trial install of its README: sign-in off, Vertex AI
-# judges off, OTLP pushes need a bearer token.
+# off, OTLP pushes need a bearer token. Online evaluation is on, with a Gemini
+# judge on the key `make seed` copies to the Secret ego-judge, under a daily
+# token cap.
 #
 # Reach the UI with: kubectl -n ego port-forward svc/ego 8001:8001
 # Send traces to ego.ego.svc:4318 (OTLP/HTTP) or :4317 (gRPC) with the header
@@ -62,6 +64,31 @@ spec:
       enabled: true
       secret: ego-otlp-token
       key: OTLP_TOKEN
+    extraEnv:
+      - name: GEMINI_API_KEY
+        valueFrom:
+          secretKeyRef: {name: ego-judge, key: GEMINI_API_KEY, optional: true}
+      # A turn of an always-on agent is scored when its segment closes: two
+      # quiet minutes here, 30 by default.
+      - {name: EGO_SEGMENT_IDLE, value: 2m}
+    online:
+      enabled: true
+      config:
+        budget:
+          judgeTokensPerDay: 300000
+          jevCallsPerDay: 0
+        # The judge is not the model it grades.
+        profiles:
+          - kind: "spot_*"
+            maxInvocations: 1
+            evaluators: [{name: hallucinations_v1, judgeModel: gemini-3.8-flash}]
+          - kind: leader_chat
+            maxInvocations: 3
+            evaluators: [{name: hallucinations_v1, judgeModel: gemini-3.8-flash}]
+      findings:
+        every: 10m
+        minSessions: 3
+        verifyWithin: 2h
 ---
 # The spots' way in for traces: HTTPS on the in-cluster gateway. A spot sends
 # x-ego-token (its egress gateway fills it in), which becomes ego's bearer.
