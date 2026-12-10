@@ -169,6 +169,52 @@ read by `make seed`; unset ones get a placeholder. The task is given a token of 
 `alwayson/alwayson-actor` (read-only) as an environment value, because an actor cannot mount one.
 `make alwayson-publish` builds and pushes the image and the chart.
 
+### Troubleshooting Kubernetes API access through AX egress
+
+The bundled alwayson Actor uses TLS passthrough for the Kubernetes API and
+receives a read-only ServiceAccount token. If you instead configure a custom
+AX Gateway to inject that token into HTTPS requests, the egress gateway must
+terminate TLS and verify the upstream API server's certificate.
+
+A request to `https://kubernetes.default.svc.cluster.local:443` can then fail
+with HTTP 503 and `invalid peer certificate: UnknownIssuer` in the
+`atenet-egress` logs. The bundle created by `scripts/seed.sh` contains system
+roots and the abox gateway CA, but not necessarily the Kubernetes API CA.
+
+On a disposable abox cluster, an administrator can opt into trusting that
+cluster's API CA:
+
+1. Confirm the context is the intended abox cluster. Inspect the
+   `atenet-egress` logs and confirm the certificate error.
+2. Back up the `ca-certificates.crt` key in the
+   `ate-system/egress-ca-bundle` ConfigMap. Obtain the public cluster CA
+   from that cluster's `default/kube-root-ca.crt` ConfigMap; verify its
+   identity and that it is the CA for the API server.
+3. If the CA is not already present, append it to the existing PEM bundle,
+   preserving all existing roots and other ConfigMap keys. Do not replace
+   the bundle with the Kubernetes CA alone. Avoid concurrent ConfigMap edits.
+4. Restart only the egress deployment to reload its mounted CA bundle:
+
+   ```bash
+   kubectl --context kind-abox -n ate-system rollout restart deployment/atenet-egress
+   kubectl --context kind-abox -n ate-system rollout status deployment/atenet-egress
+   ```
+
+5. Retry the read-only Actor request and check existing gateway routes. If
+   verification fails, restore the original bundle (without overwriting
+   intervening changes) and restart the same deployment again.
+
+In an AX v0.4.0-rc.2 lab this changed the API response from HTTP 503 to
+HTTP 200 with credential injection enabled. See the
+[experiment report](https://github.com/dstekanov/alwayson-agent/blob/6e37fc771898dcbbe67fa7bb5c7acad940c385f1/docs/lab04/tls-trust-actor-acceptance.md).
+
+This is an opt-in trust change for a local development cluster. It affects
+the shared egress gateway, not just one Actor. It does not grant Kubernetes
+permissions; the injected credential still needs appropriately scoped RBAC.
+Do not disable TLS verification or place the credential in the Task to work
+around the certificate error. The default TLS passthrough configuration does
+not require this change.
+
 ## Adding components
 
 1. Put CRD charts in `releases/crds/` as HelmReleases (a chart that ships its own CRDs, like x-ray, needs no entry there).
