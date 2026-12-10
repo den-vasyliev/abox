@@ -17,6 +17,7 @@
 #                   default agents start, and they cannot answer until it is set
 #   ATE_VERSION     kubectl-ate release (default v1.0.1)
 #   GEMINI_API_KEY, MCP_XRAY_TOKEN, GITHUB_PERSONAL_ACCESS_TOKEN
+#   RUNWAYML_API_SECRET   optional: alwayson's video call
 #                   alwayson's Gemini key, x-ray agent token (tenant alwayson)
 #                   and GitHub token; each unset one gets a placeholder
 set -euo pipefail
@@ -230,6 +231,10 @@ alwayson_secret() { # secret key
 alwayson_secret alwayson-gemini GEMINI_API_KEY
 alwayson_secret alwayson-xray   MCP_XRAY_TOKEN
 alwayson_secret alwayson-github GITHUB_PERSONAL_ACCESS_TOKEN
+# Optional: the video call (alwayson/chart/values.yaml, avatar).
+if [ -n "${RUNWAYML_API_SECRET:-}" ]; then
+  alwayson_secret alwayson-runway RUNWAYML_API_SECRET
+fi
 
 # ego's judge reads the same model key (releases/ego.yaml).
 kubectl -n alwayson get secret alwayson-gemini -o json \

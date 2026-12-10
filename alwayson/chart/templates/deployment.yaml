@@ -49,6 +49,11 @@ spec:
             # Applications (app.k8s.io): Ready again closes the issues of its components.
             - --watch-applications
             {{- end }}
+            {{- if .Values.avatar.id }}
+            # A video call with a Runway character in the web UI.
+            - --avatar={{ .Values.avatar.id }}
+            - --avatar-max-duration={{ .Values.avatar.maxDuration }}
+            {{- end }}
             {{- if .Values.durable.enabled }}
             - --temporal-address={{ .Values.durable.temporal }}
             - --otlp-endpoint={{ .Values.durable.traces.endpoint }}
@@ -85,6 +90,9 @@ spec:
             # Prompts, answers and tool results go on the spans, for ego to score.
             - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}
             {{- end }}
+            {{- end }}
+            {{- if .Values.avatar.id }}
+            - {name: RUNWAYML_API_SECRET_FILE, value: /runway/RUNWAYML_API_SECRET}
             {{- end }}
           envFrom:
             - configMapRef:
@@ -124,6 +132,9 @@ spec:
               mountPath: /tmp
             - {name: gemini, mountPath: /gemini, readOnly: true}
             - {name: prompts, mountPath: /prompts, readOnly: true}
+            {{- if .Values.avatar.id }}
+            - {name: runway, mountPath: /runway, readOnly: true}
+            {{- end }}
             {{- if .Values.durable.enabled }}
             - {name: agent-task, mountPath: /etc/alwayson-agent, readOnly: true}
             - {name: kube, mountPath: /kube, readOnly: true}
@@ -145,6 +156,14 @@ spec:
         - name: prompts
           configMap:
             name: alwayson-prompts
+        {{- if .Values.avatar.id }}
+        # Without the Secret the pod still starts and the video call is off.
+        - name: runway
+          secret:
+            secretName: alwayson-runway
+            defaultMode: 0440
+            optional: true
+        {{- end }}
         {{- if .Values.durable.enabled }}
         - name: agent-task
           configMap:
