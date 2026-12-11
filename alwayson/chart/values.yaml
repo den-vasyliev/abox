@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/triageagent-dev/alwayson
-  digest: sha256:84ae75aaea01c0d56a93ab4d4002f8f6946430e9bd4e62742ee8dd29c5d959d0
+  digest: sha256:a19dff53949dcddcaeb15935f9f41b42c5286af6f39de910f15a1f0303c1dc0e
 workspace: abox
 # Watch Applications (releases/application.yaml): a workload that is Ready
 # again closes its issues, which Warning events alone never could.
