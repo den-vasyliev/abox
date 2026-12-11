@@ -34,3 +34,7 @@ spec:
   upgrade:
     remediation:
       retries: -1
+  values:
+    # The video call in the UI (alwayson/chart/values.yaml): our Runway character.
+    avatar:
+      id: 9fc66a67-a624-4dc4-bfb0-01b65c44f2fa

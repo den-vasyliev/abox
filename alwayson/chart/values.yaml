@@ -26,7 +26,8 @@ task:
   xrayHost: agentgateway-external.agentgateway-system.svc.cluster.local
 # A video call with a Runway character in the web UI. id is a custom character's
 # id or preset:<name> (for example preset:cat-character); empty is off. The API
-# secret is RUNWAYML_API_SECRET in the Secret alwayson-runway (scripts/seed.sh).
+# secret is RUNWAYML_API_SECRET in the Secret alwayson-runway (scripts/seed.sh
+# fills it from the Codespaces secret RUNWAY_API_TOKEN).
 # Runway bills the calls by the minute.
 avatar:
   id: ""

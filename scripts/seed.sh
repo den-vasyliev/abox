@@ -17,7 +17,7 @@
 #                   default agents start, and they cannot answer until it is set
 #   ATE_VERSION     kubectl-ate release (default v1.0.1)
 #   GEMINI_API_KEY, MCP_XRAY_TOKEN, GITHUB_PERSONAL_ACCESS_TOKEN
-#   RUNWAYML_API_SECRET   optional: alwayson's video call
+#   RUNWAY_API_TOKEN      optional: alwayson's video call
 #                   alwayson's Gemini key, x-ray agent token (tenant alwayson)
 #                   and GitHub token; each unset one gets a placeholder
 set -euo pipefail
@@ -35,6 +35,13 @@ if [ -z "${GEMINI_API_KEY:-}" ] && [ -r "$secrets_env" ]; then
   [ -n "$value" ] && GEMINI_API_KEY="$(printf '%s' "$value" | base64 -d)" && export GEMINI_API_KEY
   unset value
 fi
+if [ -z "${RUNWAY_API_TOKEN:-}" ] && [ -r "$secrets_env" ]; then
+  value="$(sed -n 's/^RUNWAY_API_TOKEN=//p' "$secrets_env")"
+  [ -n "$value" ] && RUNWAY_API_TOKEN="$(printf '%s' "$value" | base64 -d)" && export RUNWAY_API_TOKEN
+  unset value
+fi
+# The Codespaces secret is RUNWAY_API_TOKEN; alwayson reads the SDK's name.
+RUNWAYML_API_SECRET="${RUNWAYML_API_SECRET:-${RUNWAY_API_TOKEN:-}}"
 
 for bin in kubectl jq openssl curl; do
   command -v "$bin" >/dev/null || { echo "seed: $bin is required" >&2; exit 1; }
